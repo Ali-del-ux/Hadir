@@ -1,11 +1,5 @@
 # 🎓 مشروع حاضر الأكاديمي الذكي (Hadir LMS & Dynamic QR System v2.1)
 
-## 📌 السياق العام وربط المحادثات (Project Context & History)
-- **المحادثة التأسيسية الشاملة:** [محادثة تدقيق وإصلاح منظومة حاضر](conversation://4fd27223-2879-4d3a-aa48-711bf88aaa73)
-- **معرف المحادثة الأصلية (Original Conversation ID):** `4fd27223-2879-4d3a-aa48-711bf88aaa73`
-- **مجلد المشروع الحقيقي (Repository Root):** `C:\Users\alibi\Projects\Hadir`
-- **مجلد المشروع في مساحة العمل (Workspace Junction):** `C:\Users\alibi\.gemini\antigravity\scratch\مشروع حاضر`
-
 ---
 
 ## 🏗️ البنية التقنية للمشروع (System Architecture)
