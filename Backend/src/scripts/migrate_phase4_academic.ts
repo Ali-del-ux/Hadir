@@ -41,6 +41,23 @@ export async function migratePhase4Academic(db: Queryable = pool) {
   await ensureColumn(db, 'courses', 'start_time', 'VARCHAR(10) NULL');
   await ensureColumn(db, 'courses', 'end_time', 'VARCHAR(10) NULL');
 
+  // Release unique identifiers held by previously soft-deleted records
+  await db.query(
+    `UPDATE users
+     SET is_active = FALSE,
+         email = LEFT(CONCAT('del_', id, '_', email), 255),
+         student_id = NULL,
+         teacher_code = NULL,
+         national_id = NULL
+     WHERE deleted_at IS NOT NULL
+       AND (student_id IS NOT NULL OR teacher_code IS NOT NULL OR national_id IS NOT NULL OR email NOT LIKE 'del_%')`
+  );
+  await db.query(
+    `UPDATE courses
+     SET code = LEFT(CONCAT('DEL_', id, '_', code), 30)
+     WHERE deleted_at IS NOT NULL AND code NOT LIKE 'DEL_%'`
+  );
+
   // Backfill structured course schedule metadata for existing rows safely
   const [courses] = await db.query<any[]>(
     `SELECT id, semester, room_id, room, schedule_days, schedule_day, start_time, end_time, schedule_time

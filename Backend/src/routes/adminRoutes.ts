@@ -100,12 +100,16 @@ router.post('/users', validateRequest(createUserSchema), async (req, res, next) 
   } catch (error: any) {
     console.error('Create user error:', error);
     if (
+      error.code === 'ER_DUP_ENTRY' ||
       error.message === 'Email or student ID already exists' ||
       error.message === 'A secure password is required for new users' ||
       error.message === 'الرقم الوطني مسجل مسبقاً لمستخدم آخر' ||
       error.message === 'كود المحاضر مستخدم مسبقاً'
     ) {
-      return res.status(400).json({ success: false, message: error.message });
+      return res.status(400).json({
+        success: false,
+        message: error.code === 'ER_DUP_ENTRY' ? 'البيانات المدخلة (البريد أو الرقم الجامعي أو الكود أو الهوية) مسجلة مسبقاً' : error.message,
+      });
     }
     next(error);
   }
@@ -156,12 +160,16 @@ router.put('/users/:id', validateRequest(updateUserSchema), async (req, res, nex
       return res.status(404).json({ success: false, message: error.message });
     }
     if (
+      error.code === 'ER_DUP_ENTRY' ||
       error.message === 'Email or student ID already exists' ||
       error.message === 'الرقم الوطني مسجل مسبقاً لمستخدم آخر' ||
       error.message === 'كود المحاضر مستخدم مسبقاً' ||
       error.message === 'لا يمكن تغيير صفة المستخدم لوجود مقررات أو تسجيلات مرتبطة به'
     ) {
-      return res.status(400).json({ success: false, message: error.message });
+      return res.status(400).json({
+        success: false,
+        message: error.code === 'ER_DUP_ENTRY' ? 'البيانات المدخلة (البريد أو الرقم الجامعي أو الكود أو الهوية) مسجلة مسبقاً' : error.message,
+      });
     }
     next(error);
   }
@@ -252,8 +260,11 @@ router.post('/courses', validateRequest(createCourseSchema), async (req, res, ne
     if (error instanceof courseService.ConflictError) {
       return res.status(409).json({ success: false, message: error.message, conflicts: error.conflicts });
     }
-    if (error instanceof courseService.ValidationDomainError) {
-      return res.status(400).json({ success: false, message: error.message });
+    if (error instanceof courseService.ValidationDomainError || error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({
+        success: false,
+        message: error.code === 'ER_DUP_ENTRY' ? 'رمز المقرر مسجل مسبقاً' : error.message,
+      });
     }
     next(error);
   }
@@ -276,8 +287,11 @@ router.put('/courses/:id', validateRequest(updateCourseSchema), async (req, res,
     if (error instanceof courseService.ConflictError) {
       return res.status(409).json({ success: false, message: error.message, conflicts: error.conflicts });
     }
-    if (error instanceof courseService.ValidationDomainError) {
-      return res.status(400).json({ success: false, message: error.message });
+    if (error instanceof courseService.ValidationDomainError || error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({
+        success: false,
+        message: error.code === 'ER_DUP_ENTRY' ? 'رمز المقرر مسجل مسبقاً' : error.message,
+      });
     }
     if (error.message === 'Course not found') {
       return res.status(404).json({ success: false, message: error.message });

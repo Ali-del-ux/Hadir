@@ -485,11 +485,13 @@ export const updateCourse = async (courseId: string, courseData: UpdateCourseReq
   }
 };
 
-// Delete course (soft delete)
+// Delete course (soft delete and release unique course code)
 export const deleteCourse = async (courseId: string) => {
   try {
     const [result] = await pool.execute<any>(
-      `UPDATE courses SET deleted_at = CURRENT_TIMESTAMP
+      `UPDATE courses
+       SET deleted_at = CURRENT_TIMESTAMP,
+           code = LEFT(CONCAT('DEL_', UNIX_TIMESTAMP(), '_', code), 30)
        WHERE id = ? AND deleted_at IS NULL`,
       [courseId]
     );

@@ -213,7 +213,7 @@ export const createUser = async (userData: CreateUserRequest) => {
         teacherCode = normalizedTeacherCodeInput;
       } else {
         const [teacherRows] = await connection.execute<any[]>(
-          `SELECT teacher_code FROM users WHERE role = 'teacher' AND deleted_at IS NULL`
+          `SELECT teacher_code FROM users WHERE teacher_code IS NOT NULL`
         );
         teacherCode = generateNextTeacherCode(teacherRows.map((r) => r.teacher_code));
       }
@@ -487,11 +487,17 @@ export const updateUser = async (userId: string, userData: UpdateUserRequest) =>
   }
 };
 
-// Delete user (soft delete)
+// Delete user (soft delete and release unique identifiers for future re-registration)
 export const deleteUser = async (userId: string) => {
   try {
     const [result] = await pool.execute<any>(
-      `UPDATE users SET deleted_at = CURRENT_TIMESTAMP
+      `UPDATE users
+       SET deleted_at = CURRENT_TIMESTAMP,
+           is_active = FALSE,
+           email = LEFT(CONCAT('del_', UNIX_TIMESTAMP(), '_', id, '_', email), 255),
+           student_id = NULL,
+           teacher_code = NULL,
+           national_id = NULL
        WHERE id = ? AND deleted_at IS NULL`,
       [userId]
     );
