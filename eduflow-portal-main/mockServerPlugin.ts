@@ -1372,11 +1372,6 @@ function createMockUserRecord(payload: any): { user?: MockUser; error?: string }
 function resolveMockCourseSchedule(input: any, existing?: any): { resolved?: any; error?: string; status?: number; conflicts?: any[] } {
   const base = existing || {};
   const semester = input.semester !== undefined ? input.semester || DEFAULT_SEMESTER : base.semester || DEFAULT_SEMESTER;
-  const capacity =
-    input.capacity !== undefined && input.capacity !== null
-      ? Number(input.capacity)
-      : Number(base.capacity || 50);
-
   const roomOpt = findRoomOption(
     input.room_id !== undefined ? input.room_id : base.room_id,
     input.room !== undefined ? input.room : base.room
@@ -1386,6 +1381,11 @@ function resolveMockCourseSchedule(input: any, existing?: any): { resolved?: any
     input.room_id && roomOpt
       ? roomOpt.name
       : (input.room !== undefined ? String(input.room).trim() : base.room) || roomOpt?.name || 'قاعة 101';
+
+  const capacity =
+    input.capacity !== undefined && input.capacity !== null
+      ? Number(input.capacity)
+      : Number(base.capacity || roomOpt?.capacity || 50);
 
   if (roomOpt && capacity > roomOpt.capacity) {
     return {

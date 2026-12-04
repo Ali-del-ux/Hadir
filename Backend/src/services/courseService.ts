@@ -109,7 +109,10 @@ function resolveStructuredSchedule(input: {
   const roomId = roomOpt?.id || input.room_id || null;
   const roomName = input.room_id && roomOpt ? roomOpt.name : (input.room?.trim() || roomOpt?.name || 'قاعة 101');
 
-  const capacity = input.capacity !== undefined && input.capacity !== null ? Number(input.capacity) : 50;
+  const capacity =
+    input.capacity !== undefined && input.capacity !== null
+      ? Number(input.capacity)
+      : roomOpt?.capacity ?? 50;
   if (roomOpt && capacity > roomOpt.capacity) {
     throw new ValidationDomainError(
       `السعة المطلوبة للمقرر (${capacity} مقعد) تتجاوز السعة الاستيعابية للقاعة «${roomOpt.name}» (${roomOpt.capacity} مقعد).`

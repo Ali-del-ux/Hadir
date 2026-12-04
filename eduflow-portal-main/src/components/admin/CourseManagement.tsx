@@ -586,7 +586,17 @@ function CourseFormFields({
         {/* Room Picker */}
         <div>
           <label className="font-semibold text-foreground block mb-1">القاعة / المعمل *</label>
-          <Select value={state.roomId} onValueChange={(v) => setState((p) => ({ ...p, roomId: v }))}>
+          <Select
+            value={state.roomId}
+            onValueChange={(v) => {
+              const nextRoom = findRoomOption(v);
+              setState((p) => ({
+                ...p,
+                roomId: v,
+                capacity: nextRoom && p.capacity > nextRoom.capacity ? nextRoom.capacity : p.capacity,
+              }));
+            }}
+          >
             <SelectTrigger>
               <SelectValue placeholder="اختر القاعة..." />
             </SelectTrigger>
