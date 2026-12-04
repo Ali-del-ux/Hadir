@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useAcademicCatalog } from '@/hooks/useAcademicCatalog';
 import {
   detectCourseScheduleConflicts,
   doCoursesOverlap,
@@ -24,6 +25,7 @@ interface EnrollmentManagementProps {
 }
 
 export function EnrollmentManagement({ onBack }: EnrollmentManagementProps) {
+  const { rooms } = useAcademicCatalog();
   const [courses, setCourses] = useState<Course[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
@@ -272,7 +274,8 @@ export function EnrollmentManagement({ onBack }: EnrollmentManagementProps) {
                     {teachers.map((teacher) => {
                       const tConflicts = detectCourseScheduleConflicts(
                         { ...selectedCourse, teacher_id: teacher.id },
-                        courses
+                        courses,
+                        rooms
                       ).filter((cf) => cf.type === 'teacher');
                       return (
                         <SelectItem key={teacher.id} value={teacher.id}>

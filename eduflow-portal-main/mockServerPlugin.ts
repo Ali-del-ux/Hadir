@@ -6,7 +6,11 @@ import QRCode from 'qrcode';
 import {
   DEFAULT_SEMESTER,
   DEPARTMENTS_CATALOG,
+  DepartmentOption,
   ROOMS_CATALOG,
+  RoomOption,
+  SEMESTERS_CATALOG,
+  SemesterOption,
   WEEK_DAYS_CATALOG,
   detectCourseScheduleConflicts,
   detectStudentCourseConflict,
@@ -144,6 +148,29 @@ interface MockSubmission {
 // ============================================================================
 // INITIAL SEED DATA (Aligned with Backend seedDatabase.ts & SCOPE.md)
 // ============================================================================
+
+let mockDepartmentsList: DepartmentOption[] = DEPARTMENTS_CATALOG.map((d) => ({
+  ...d,
+  aliases: [...(d.aliases || [])],
+  isActive: d.isActive ?? true,
+}));
+
+let mockRoomsList: RoomOption[] = ROOMS_CATALOG.map((r) => ({
+  ...r,
+  aliases: [...(r.aliases || [])],
+  isActive: r.isActive ?? true,
+}));
+
+let mockSemestersList: SemesterOption[] = SEMESTERS_CATALOG.map((name, idx) => ({
+  id: `sem_${idx + 1}`,
+  name,
+  isDefault: name === DEFAULT_SEMESTER,
+  isActive: true,
+}));
+
+function getMockDefaultSemester(): string {
+  return mockSemestersList.find((s) => s.isDefault)?.name || mockSemestersList[0]?.name || DEFAULT_SEMESTER;
+}
 
 let mockFinancialStudents = [
   {
@@ -828,14 +855,15 @@ function syncCourseStudentCounts(): void {
 }
 
 function normalizeAllMockEntities(): void {
+  const defaultSem = getMockDefaultSemester();
   for (const u of mockUsersList) {
     if (u.role !== 'admin') {
-      u.department = normalizeDepartmentName(u.department) || u.department || null;
+      u.department = normalizeDepartmentName(u.department, mockDepartmentsList) || u.department || null;
     }
     if (u.role === 'student') {
       u.academic_year = u.academic_year || 'السنة الثالثة';
       u.academic_status = u.academic_status || 'active';
-      u.admission_semester = u.admission_semester || DEFAULT_SEMESTER;
+      u.admission_semester = u.admission_semester || defaultSem;
       u.study_track = u.study_track || 'regular';
     } else if (u.role === 'teacher') {
       u.academic_rank = u.academic_rank || 'assistant_prof';
@@ -848,12 +876,12 @@ function normalizeAllMockEntities(): void {
     const days = parseScheduleDays(c.schedule_days, c.schedule_day);
     const normalizedDays = days.length > 0 ? days : (['sun', 'tue'] as const);
     const timeRange = parseCourseTimeRange(c.start_time, c.end_time, c.schedule_time);
-    const roomOpt = findRoomOption(c.room_id, c.room);
+    const roomOpt = findRoomOption(c.room_id, c.room, mockRoomsList);
     const teacher = c.teacher_id ? mockUsersList.find((u) => u.id === c.teacher_id) : null;
 
-    c.semester = c.semester || DEFAULT_SEMESTER;
+    c.semester = c.semester || defaultSem;
     c.capacity = Number(c.capacity || roomOpt?.capacity || 50);
-    c.department = normalizeDepartmentName(c.department || c.teacher_department) || 'علوم الحاسوب';
+    c.department = normalizeDepartmentName(c.department || c.teacher_department, mockDepartmentsList) || 'علوم الحاسوب';
     c.room_id = c.room_id || roomOpt?.id || null;
     c.room = roomOpt?.name || c.room || 'قاعة 101';
     c.schedule_days = [...normalizedDays];
@@ -888,6 +916,9 @@ function saveSnapshot(): void {
       mockLecturesList,
       mockAssignmentsList,
       mockAssignmentSubmissions,
+      mockDepartmentsList,
+      mockRoomsList,
+      mockSemestersList,
     };
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
   } catch (err) {
@@ -902,6 +933,15 @@ function loadSnapshot(): void {
       const raw = fs.readFileSync(filePath, 'utf-8');
       const data = JSON.parse(raw);
       if (data.snapshotVersion !== 3) return;
+      if (Array.isArray(data.mockDepartmentsList) && data.mockDepartmentsList.length > 0) {
+        mockDepartmentsList = data.mockDepartmentsList;
+      }
+      if (Array.isArray(data.mockRoomsList) && data.mockRoomsList.length > 0) {
+        mockRoomsList = data.mockRoomsList;
+      }
+      if (Array.isArray(data.mockSemestersList) && data.mockSemestersList.length > 0) {
+        mockSemestersList = data.mockSemestersList;
+      }
       if (data.mockGradeItemsStore) mockGradeItemsStore = data.mockGradeItemsStore;
       if (data.mockStudentScoresStore) mockStudentScoresStore = data.mockStudentScoresStore;
       if (data.mockReportOverrides) mockReportOverrides = data.mockReportOverrides;
@@ -1305,7 +1345,7 @@ function createMockUserRecord(payload: any): { user?: MockUser; error?: string }
     return { error: 'الرقم الوطني مسجل مسبقاً لمستخدم آخر' };
   }
 
-  const department = normalizeDepartmentName(payload.department) || 'علوم الحاسوب';
+  const department = normalizeDepartmentName(payload.department, mockDepartmentsList) || 'علوم الحاسوب';
   const teacherCode =
     role === 'teacher'
       ? teacherCodeInput || generateNextTeacherCode(mockUsersList.filter((u) => u.role === 'teacher').map((u) => u.teacher_code))
@@ -1325,7 +1365,7 @@ function createMockUserRecord(payload: any): { user?: MockUser; error?: string }
     academic_status: payload.academic_status || 'active',
     academic_rank: role === 'teacher' ? payload.academic_rank || 'assistant_prof' : null,
     employment_type: role === 'teacher' ? payload.employment_type || 'full_time' : null,
-    admission_semester: role === 'student' ? payload.admission_semester || DEFAULT_SEMESTER : null,
+    admission_semester: role === 'student' ? payload.admission_semester || getMockDefaultSemester() : null,
     study_track: role === 'student' ? payload.study_track || 'regular' : 'regular',
     advisor_id: role === 'student' ? payload.advisor_id || null : null,
     national_id: nationalId,
@@ -1341,7 +1381,7 @@ function createMockUserRecord(payload: any): { user?: MockUser; error?: string }
   mockUsersList.unshift(newUser);
 
   if (role === 'student') {
-    const deptDefault = findDepartmentOption(department)?.defaultTuition ?? 3500;
+    const deptDefault = findDepartmentOption(department, mockDepartmentsList)?.defaultTuition ?? 3500;
     const discountVal =
       payload.discount !== undefined && payload.discount !== null ? Math.max(0, Number(payload.discount)) : 0;
     const totalTuition =
@@ -1371,10 +1411,12 @@ function createMockUserRecord(payload: any): { user?: MockUser; error?: string }
 
 function resolveMockCourseSchedule(input: any, existing?: any): { resolved?: any; error?: string; status?: number; conflicts?: any[] } {
   const base = existing || {};
-  const semester = input.semester !== undefined ? input.semester || DEFAULT_SEMESTER : base.semester || DEFAULT_SEMESTER;
+  const defaultSem = getMockDefaultSemester();
+  const semester = input.semester !== undefined ? input.semester || defaultSem : base.semester || defaultSem;
   const roomOpt = findRoomOption(
     input.room_id !== undefined ? input.room_id : base.room_id,
-    input.room !== undefined ? input.room : base.room
+    input.room !== undefined ? input.room : base.room,
+    mockRoomsList
   );
   const roomId = roomOpt?.id || (input.room_id !== undefined ? input.room_id : base.room_id) || null;
   const roomName =
@@ -1432,7 +1474,8 @@ function resolveMockCourseSchedule(input: any, existing?: any): { resolved?: any
       end_time: endTime,
       schedule_time: scheduleTimeLabel,
     },
-    mockCoursesList
+    mockCoursesList,
+    mockRoomsList
   );
 
   if (conflicts.length > 0) {
@@ -2619,15 +2662,259 @@ export function mockServerPlugin(): Plugin {
             if (authUser.role !== 'admin') {
               return sendJson(403, { success: false, message: 'صلاحية الإدارة فقط' });
             }
+            const includeInactive =
+              new URL(url, 'http://localhost').searchParams.get('includeInactive') === 'true';
             return sendJson(200, {
               success: true,
               data: {
-                departments: DEPARTMENTS_CATALOG,
-                rooms: ROOMS_CATALOG,
+                departments: includeInactive ? mockDepartmentsList : mockDepartmentsList.filter((d) => d.isActive !== false),
+                rooms: includeInactive ? mockRoomsList : mockRoomsList.filter((r) => r.isActive !== false),
+                semesters: includeInactive ? mockSemestersList : mockSemestersList.filter((s) => s.isActive !== false),
                 weekDays: WEEK_DAYS_CATALOG,
-                defaultSemester: DEFAULT_SEMESTER,
+                defaultSemester: getMockDefaultSemester(),
               },
             });
+          }
+
+          if (apiPath.startsWith('/admin/departments')) {
+            if (authUser.role !== 'admin') {
+              return sendJson(403, { success: false, message: 'صلاحية الإدارة فقط' });
+            }
+            const deptId = decodeURIComponent(apiPath.replace('/admin/departments', '').replace(/^\//, ''));
+            if (req.method === 'POST') {
+              const code = String(body.code || '').trim().toUpperCase();
+              const name = String(body.name || '').trim();
+              if (!code || !/^[A-Za-z0-9_-]{2,15}$/.test(code) || name.length < 2) {
+                return sendJson(400, { success: false, message: 'يرجى إدخال رمز قسم صالح واسم القسم' });
+              }
+              if (mockDepartmentsList.some((d) => d.code.toUpperCase() === code || d.name === name)) {
+                return sendJson(400, { success: false, message: 'رمز القسم أو اسمه مسجل مسبقاً' });
+              }
+              let numericCode = body.numericCode ? String(body.numericCode).trim() : '';
+              if (!numericCode) {
+                const maxNum = mockDepartmentsList.reduce((acc, d) => {
+                  const n = parseInt(d.numericCode, 10);
+                  return Number.isFinite(n) && n > acc ? n : acc;
+                }, 0);
+                numericCode = String(maxNum + 1).padStart(2, '0');
+              }
+              const newDept: DepartmentOption = {
+                id: `DEPT-${code}`,
+                code,
+                numericCode,
+                name,
+                college: body.college ? String(body.college).trim() : 'كلية تقنية المعلومات',
+                defaultTuition: Number(body.defaultTuition ?? 3500),
+                aliases: [name, code],
+                isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
+              };
+              mockDepartmentsList.push(newDept);
+              saveSnapshot();
+              return sendJson(201, { success: true, message: 'تمت إضافة القسم الأكاديمي بنجاح', data: newDept });
+            }
+            if (req.method === 'PUT' && deptId) {
+              const idx = mockDepartmentsList.findIndex((d) => d.id === deptId);
+              if (idx === -1) return sendJson(404, { success: false, message: 'القسم غير موجود' });
+              const existing = mockDepartmentsList[idx];
+              const nextCode = body.code !== undefined ? String(body.code).trim().toUpperCase() : existing.code;
+              const nextName = body.name !== undefined ? String(body.name).trim() : existing.name;
+              if (mockDepartmentsList.some((d) => d.id !== deptId && (d.code.toUpperCase() === nextCode || d.name === nextName))) {
+                return sendJson(400, { success: false, message: 'رمز القسم أو اسمه مسجل لقسم آخر' });
+              }
+              const oldName = existing.name;
+              const aliases = Array.from(new Set([...(existing.aliases || []), nextName, nextCode]));
+              mockDepartmentsList[idx] = {
+                ...existing,
+                code: nextCode,
+                numericCode: body.numericCode !== undefined ? String(body.numericCode).trim() : existing.numericCode,
+                name: nextName,
+                college: body.college !== undefined ? String(body.college).trim() : existing.college,
+                defaultTuition: body.defaultTuition !== undefined ? Number(body.defaultTuition) : existing.defaultTuition,
+                aliases,
+                isActive: body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive,
+              };
+              if (nextName !== oldName) {
+                mockUsersList.forEach((u) => {
+                  if (u.department === oldName) u.department = nextName;
+                });
+                mockCoursesList.forEach((c) => {
+                  if (c.department === oldName) c.department = nextName;
+                });
+              }
+              saveSnapshot();
+              return sendJson(200, { success: true, message: 'تم تحديث بيانات القسم بنجاح', data: mockDepartmentsList[idx] });
+            }
+            if (req.method === 'DELETE' && deptId) {
+              const dept = mockDepartmentsList.find((d) => d.id === deptId);
+              if (!dept) return sendJson(404, { success: false, message: 'القسم غير موجود' });
+              const inUsers = mockUsersList.some((u) => u.department === dept.name);
+              const inCourses = mockCoursesList.some((c) => c.department === dept.name);
+              if (inUsers || inCourses) {
+                return sendJson(400, {
+                  success: false,
+                  message: `لا يمكن حذف القسم «${dept.name}» لارتباطه بمستخدمين أو مقررات قائمة. يمكنك تعطيله بدلاً من الحذف.`,
+                });
+              }
+              mockDepartmentsList = mockDepartmentsList.filter((d) => d.id !== deptId);
+              saveSnapshot();
+              return sendJson(200, { success: true, message: 'تم حذف القسم الأكاديمي بنجاح' });
+            }
+          }
+
+          if (apiPath.startsWith('/admin/rooms')) {
+            if (authUser.role !== 'admin') {
+              return sendJson(403, { success: false, message: 'صلاحية الإدارة فقط' });
+            }
+            const roomIdParam = decodeURIComponent(apiPath.replace('/admin/rooms', '').replace(/^\//, ''));
+            if (req.method === 'POST') {
+              const name = String(body.name || '').trim();
+              const capacity = Number(body.capacity || 40);
+              if (name.length < 2 || !Number.isFinite(capacity) || capacity < 1) {
+                return sendJson(400, { success: false, message: 'يرجى إدخال اسم القاعة وسعتها الاستيعابية' });
+              }
+              if (mockRoomsList.some((r) => r.name === name)) {
+                return sendJson(400, { success: false, message: 'اسم القاعة مسجل مسبقاً' });
+              }
+              const cleanCustomId = body.id ? String(body.id).trim().toUpperCase() : `RM-${Date.now().toString(36).toUpperCase()}`;
+              if (mockRoomsList.some((r) => r.id.toUpperCase() === cleanCustomId)) {
+                return sendJson(400, { success: false, message: 'رمز القاعة مسجل مسبقاً' });
+              }
+              const newRoom: RoomOption = {
+                id: cleanCustomId,
+                name,
+                building: body.building ? String(body.building).trim() : 'المبنى الرئيسي',
+                capacity,
+                type: body.type || 'classroom',
+                aliases: [name],
+                isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
+              };
+              mockRoomsList.push(newRoom);
+              saveSnapshot();
+              return sendJson(201, { success: true, message: 'تمت إضافة القاعة بنجاح', data: newRoom });
+            }
+            if (req.method === 'PUT' && roomIdParam) {
+              const idx = mockRoomsList.findIndex((r) => r.id === roomIdParam);
+              if (idx === -1) return sendJson(404, { success: false, message: 'القاعة غير موجودة' });
+              const existing = mockRoomsList[idx];
+              const nextName = body.name !== undefined ? String(body.name).trim() : existing.name;
+              if (mockRoomsList.some((r) => r.id !== roomIdParam && r.name === nextName)) {
+                return sendJson(400, { success: false, message: 'اسم القاعة مسجل لقاعة أخرى' });
+              }
+              const oldName = existing.name;
+              const aliases = Array.from(new Set([...(existing.aliases || []), nextName]));
+              mockRoomsList[idx] = {
+                ...existing,
+                name: nextName,
+                building: body.building !== undefined ? String(body.building).trim() : existing.building,
+                capacity: body.capacity !== undefined ? Number(body.capacity) : existing.capacity,
+                type: body.type !== undefined ? body.type : existing.type,
+                aliases,
+                isActive: body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive,
+              };
+              if (nextName !== oldName) {
+                mockCoursesList.forEach((c) => {
+                  if (c.room_id === roomIdParam || c.room === oldName) c.room = nextName;
+                });
+              }
+              saveSnapshot();
+              return sendJson(200, { success: true, message: 'تم تحديث القاعة بنجاح', data: mockRoomsList[idx] });
+            }
+            if (req.method === 'DELETE' && roomIdParam) {
+              const room = mockRoomsList.find((r) => r.id === roomIdParam);
+              if (!room) return sendJson(404, { success: false, message: 'القاعة غير موجودة' });
+              const inCourses = mockCoursesList.some((c) => c.room_id === room.id || c.room === room.name);
+              if (inCourses) {
+                return sendJson(400, {
+                  success: false,
+                  message: `لا يمكن حذف القاعة «${room.name}» لارتباطها بمقررات مجدولة حالياً. يمكنك تعطيلها بدلاً من الحذف.`,
+                });
+              }
+              mockRoomsList = mockRoomsList.filter((r) => r.id !== roomIdParam);
+              saveSnapshot();
+              return sendJson(200, { success: true, message: 'تم حذف القاعة بنجاح' });
+            }
+          }
+
+          if (apiPath.startsWith('/admin/semesters')) {
+            if (authUser.role !== 'admin') {
+              return sendJson(403, { success: false, message: 'صلاحية الإدارة فقط' });
+            }
+            const semId = decodeURIComponent(apiPath.replace('/admin/semesters', '').replace(/^\//, ''));
+            if (req.method === 'POST') {
+              const name = String(body.name || '').trim();
+              if (name.length < 2) {
+                return sendJson(400, { success: false, message: 'اسم الفصل الدراسي مطلوب' });
+              }
+              if (mockSemestersList.some((s) => s.name === name)) {
+                return sendJson(400, { success: false, message: 'الفصل الدراسي مسجل مسبقاً' });
+              }
+              const isDefault = Boolean(body.isDefault);
+              if (isDefault) {
+                mockSemestersList.forEach((s) => {
+                  s.isDefault = false;
+                });
+              }
+              const newSem: SemesterOption = {
+                id: `sem_${Date.now().toString(36)}`,
+                name,
+                isDefault,
+                isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
+              };
+              mockSemestersList.push(newSem);
+              saveSnapshot();
+              return sendJson(201, { success: true, message: 'تمت إضافة الفصل الدراسي بنجاح', data: newSem });
+            }
+            if (req.method === 'PUT' && semId) {
+              const idx = mockSemestersList.findIndex((s) => s.id === semId);
+              if (idx === -1) return sendJson(404, { success: false, message: 'الفصل الدراسي غير موجود' });
+              const existing = mockSemestersList[idx];
+              const nextName = body.name !== undefined ? String(body.name).trim() : existing.name;
+              if (mockSemestersList.some((s) => s.id !== semId && s.name === nextName)) {
+                return sendJson(400, { success: false, message: 'اسم الفصل الدراسي مسجل مسبقاً' });
+              }
+              if (body.isDefault === true) {
+                mockSemestersList.forEach((s) => {
+                  s.isDefault = s.id === semId;
+                });
+              }
+              const oldName = existing.name;
+              mockSemestersList[idx] = {
+                ...existing,
+                name: nextName,
+                isDefault: body.isDefault !== undefined ? Boolean(body.isDefault) : existing.isDefault,
+                isActive: body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive,
+              };
+              if (nextName !== oldName) {
+                mockCoursesList.forEach((c) => {
+                  if (c.semester === oldName) c.semester = nextName;
+                });
+                mockUsersList.forEach((u) => {
+                  if (u.admission_semester === oldName) u.admission_semester = nextName;
+                });
+              }
+              saveSnapshot();
+              return sendJson(200, { success: true, message: 'تم تحديث الفصل الدراسي بنجاح', data: mockSemestersList[idx] });
+            }
+            if (req.method === 'DELETE' && semId) {
+              const sem = mockSemestersList.find((s) => s.id === semId);
+              if (!sem) return sendJson(404, { success: false, message: 'الفصل الدراسي غير موجود' });
+              if (sem.isDefault) {
+                return sendJson(400, {
+                  success: false,
+                  message: 'لا يمكن حذف الفصل الافتراضي الحالي. عيّن فصلاً آخر كافتراضي أولاً.',
+                });
+              }
+              const used = mockCoursesList.some((c) => c.semester === sem.name) || mockUsersList.some((u) => u.admission_semester === sem.name);
+              if (used) {
+                return sendJson(400, {
+                  success: false,
+                  message: `لا يمكن حذف الفصل «${sem.name}» لارتباطه بمقررات أو طلاب مسجلين. يمكنك تعطيله بدلاً من الحذف.`,
+                });
+              }
+              mockSemestersList = mockSemestersList.filter((s) => s.id !== semId);
+              saveSnapshot();
+              return sendJson(200, { success: true, message: 'تم حذف الفصل الدراسي بنجاح' });
+            }
           }
 
           if (apiPath === '/admin/stats' && req.method === 'GET') {
@@ -2760,7 +3047,9 @@ export function mockServerPlugin(): Plugin {
               if (body.name !== undefined) target.name = String(body.name).trim();
               target.email = nextEmail;
               if (body.role !== undefined && (body.role === 'student' || body.role === 'teacher')) target.role = body.role;
-              if (body.department !== undefined) target.department = normalizeDepartmentName(body.department) || body.department;
+              if (body.department !== undefined) {
+                target.department = normalizeDepartmentName(body.department, mockDepartmentsList) || body.department;
+              }
               target.student_id = nextSid || null;
               target.studentId = nextSid || null;
               target.teacher_code = nextTeacherCode || null;
@@ -2903,7 +3192,8 @@ export function mockServerPlugin(): Plugin {
               }
               const conflicts = detectCourseScheduleConflicts(
                 { ...course, teacher_id: teacherUser.id },
-                mockCoursesList
+                mockCoursesList,
+                mockRoomsList
               );
               if (conflicts.some((cf) => cf.type === 'teacher')) {
                 const teacherConflict = conflicts.find((cf) => cf.type === 'teacher')!;
@@ -2944,7 +3234,7 @@ export function mockServerPlugin(): Plugin {
                 id: newId,
                 code: normalizedCode,
                 name: String(body.name).trim(),
-                department: normalizeDepartmentName(body.department) || teacherObj?.department || 'علوم الحاسوب',
+                department: normalizeDepartmentName(body.department, mockDepartmentsList) || teacherObj?.department || 'علوم الحاسوب',
                 teacher_id: teacherObj ? teacherObj.id : body.teacher_id || '',
                 teacherId: teacherObj ? teacherObj.id : body.teacher_id || '',
                 teacher_name: teacherObj ? teacherObj.name : body.teacher_name || 'غير معين',
@@ -2992,7 +3282,7 @@ export function mockServerPlugin(): Plugin {
                 name: body.name ? String(body.name).trim() : existing.name,
                 department:
                   body.department !== undefined
-                    ? normalizeDepartmentName(body.department) || existing.department
+                    ? normalizeDepartmentName(body.department, mockDepartmentsList) || existing.department
                     : existing.department,
                 teacher_id: teacherId,
                 teacherId: teacherId,

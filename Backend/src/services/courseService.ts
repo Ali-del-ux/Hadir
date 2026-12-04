@@ -2,14 +2,19 @@ import { getGradeItems } from './gradeEngineService';
 import { pool } from '../config/database';
 import {
   DEFAULT_SEMESTER,
+  RoomOption,
   detectCourseScheduleConflicts,
   findRoomOption,
   formatScheduleDaysLabel,
   formatScheduleTimeLabel,
-  normalizeDepartmentName,
   parseCourseTimeRange,
   parseScheduleDays,
 } from '../utils/academicCatalog';
+import {
+  getRoomsCatalog,
+  getSemestersCatalog,
+  resolveDepartmentFromCatalog,
+} from './catalogService';
 
 export interface CreateCourseRequest {
   code: string;
@@ -63,10 +68,10 @@ export class ValidationDomainError extends Error {
   }
 }
 
-function mapCourseRow(row: any) {
+function mapCourseRow(row: any, roomsCatalog?: RoomOption[]) {
   const scheduleDays = parseScheduleDays(row.schedule_days, row.schedule_day);
   const parsedTime = parseCourseTimeRange(row.start_time, row.end_time, row.schedule_time);
-  const roomOpt = findRoomOption(row.room_id, row.room);
+  const roomOpt = findRoomOption(row.room_id, row.room, roomsCatalog);
 
   return {
     id: row.id,
@@ -95,17 +100,20 @@ function mapCourseRow(row: any) {
   };
 }
 
-function resolveStructuredSchedule(input: {
-  room_id?: string | null;
-  room?: string | null;
-  schedule_days?: string[] | null;
-  schedule_day?: string | null;
-  start_time?: string | null;
-  end_time?: string | null;
-  schedule_time?: string | null;
-  capacity?: number | null;
-}) {
-  const roomOpt = findRoomOption(input.room_id, input.room);
+function resolveStructuredSchedule(
+  input: {
+    room_id?: string | null;
+    room?: string | null;
+    schedule_days?: string[] | null;
+    schedule_day?: string | null;
+    start_time?: string | null;
+    end_time?: string | null;
+    schedule_time?: string | null;
+    capacity?: number | null;
+  },
+  roomsCatalog?: RoomOption[]
+) {
+  const roomOpt = findRoomOption(input.room_id, input.room, roomsCatalog);
   const roomId = roomOpt?.id || input.room_id || null;
   const roomName = input.room_id && roomOpt ? roomOpt.name : (input.room?.trim() || roomOpt?.name || 'قاعة 101');
 
@@ -200,7 +208,8 @@ export const getAllCourses = async (search?: string) => {
     query += ` GROUP BY c.id ORDER BY c.created_at DESC`;
 
     const [rows] = await pool.execute<any[]>(query, params);
-    return rows.map(mapCourseRow);
+    const roomsCatalog = await getRoomsCatalog(true);
+    return rows.map((row) => mapCourseRow(row, roomsCatalog));
   } catch (error) {
     console.error('Error getting courses:', error);
     throw error;
@@ -243,7 +252,8 @@ export const getCourseById = async (courseId: string) => {
       return null;
     }
 
-    const mapped = mapCourseRow(rows[0]);
+    const roomsCatalog = await getRoomsCatalog(true);
+    const mapped = mapCourseRow(rows[0], roomsCatalog);
 
     const [enrollments] = await pool.execute<any[]>(
       `SELECT student_id FROM enrollments 
@@ -285,19 +295,29 @@ export const createCourse = async (courseData: CreateCourseRequest) => {
       }
     }
 
-    const semester = courseData.semester || DEFAULT_SEMESTER;
-    const department = normalizeDepartmentName(courseData.department);
+    const [roomsCatalog, semestersCatalog, resolvedDept] = await Promise.all([
+      getRoomsCatalog(true),
+      getSemestersCatalog(),
+      resolveDepartmentFromCatalog(courseData.department),
+    ]);
+    const defaultSemester =
+      semestersCatalog.find((s) => s.isDefault)?.name || semestersCatalog[0]?.name || DEFAULT_SEMESTER;
+    const semester = courseData.semester || defaultSemester;
+    const department = resolvedDept.normalizedName;
     const creditHours = courseData.credit_hours ? Number(courseData.credit_hours) : 3;
-    const sched = resolveStructuredSchedule({
-      room_id: courseData.room_id,
-      room: courseData.room,
-      schedule_days: courseData.schedule_days,
-      schedule_day: courseData.schedule_day,
-      start_time: courseData.start_time,
-      end_time: courseData.end_time,
-      schedule_time: courseData.schedule_time,
-      capacity: courseData.capacity,
-    });
+    const sched = resolveStructuredSchedule(
+      {
+        room_id: courseData.room_id,
+        room: courseData.room,
+        schedule_days: courseData.schedule_days,
+        schedule_day: courseData.schedule_day,
+        start_time: courseData.start_time,
+        end_time: courseData.end_time,
+        schedule_time: courseData.schedule_time,
+        capacity: courseData.capacity,
+      },
+      roomsCatalog
+    );
 
     const [allCourseRows] = await pool.execute<any[]>(
       `SELECT id, code, name, teacher_id, semester, room_id, room, schedule_days, start_time, end_time, schedule_day, schedule_time
@@ -318,7 +338,8 @@ export const createCourse = async (courseData: CreateCourseRequest) => {
         end_time: sched.endTime,
         schedule_time: sched.scheduleTimeLabel,
       },
-      allCourseRows
+      allCourseRows,
+      roomsCatalog
     );
 
     if (conflicts.length > 0) {
@@ -393,24 +414,37 @@ export const updateCourse = async (courseId: string, courseData: UpdateCourseReq
       }
     }
 
+    const [roomsCatalog, semestersCatalog] = await Promise.all([
+      getRoomsCatalog(true),
+      getSemestersCatalog(),
+    ]);
+    const defaultSemester =
+      semestersCatalog.find((s) => s.isDefault)?.name || semestersCatalog[0]?.name || DEFAULT_SEMESTER;
+
     const nextCode = courseData.code ? courseData.code.toUpperCase() : existing.code;
     const nextName = courseData.name !== undefined ? courseData.name.trim() : existing.name;
     const nextTeacherId = courseData.teacher_id !== undefined ? courseData.teacher_id || null : existing.teacher_id;
-    const nextSemester = courseData.semester !== undefined ? courseData.semester || DEFAULT_SEMESTER : existing.semester;
-    const nextDepartment = courseData.department !== undefined ? normalizeDepartmentName(courseData.department) : existing.department;
+    const nextSemester = courseData.semester !== undefined ? courseData.semester || defaultSemester : existing.semester;
+    const nextDepartment =
+      courseData.department !== undefined
+        ? (await resolveDepartmentFromCatalog(courseData.department)).normalizedName
+        : existing.department;
     const nextCapacity =
       courseData.capacity !== undefined && courseData.capacity !== null ? Number(courseData.capacity) : existing.capacity;
 
-    const sched = resolveStructuredSchedule({
-      room_id: courseData.room_id !== undefined ? courseData.room_id : existing.room_id,
-      room: courseData.room !== undefined ? courseData.room : existing.room,
-      schedule_days: courseData.schedule_days !== undefined ? courseData.schedule_days : existing.schedule_days,
-      schedule_day: courseData.schedule_day !== undefined ? courseData.schedule_day : existing.schedule_day,
-      start_time: courseData.start_time !== undefined ? courseData.start_time : existing.start_time,
-      end_time: courseData.end_time !== undefined ? courseData.end_time : existing.end_time,
-      schedule_time: courseData.schedule_time !== undefined ? courseData.schedule_time : existing.schedule_time,
-      capacity: nextCapacity,
-    });
+    const sched = resolveStructuredSchedule(
+      {
+        room_id: courseData.room_id !== undefined ? courseData.room_id : existing.room_id,
+        room: courseData.room !== undefined ? courseData.room : existing.room,
+        schedule_days: courseData.schedule_days !== undefined ? courseData.schedule_days : existing.schedule_days,
+        schedule_day: courseData.schedule_day !== undefined ? courseData.schedule_day : existing.schedule_day,
+        start_time: courseData.start_time !== undefined ? courseData.start_time : existing.start_time,
+        end_time: courseData.end_time !== undefined ? courseData.end_time : existing.end_time,
+        schedule_time: courseData.schedule_time !== undefined ? courseData.schedule_time : existing.schedule_time,
+        capacity: nextCapacity,
+      },
+      roomsCatalog
+    );
 
     const [allCourseRows] = await pool.execute<any[]>(
       `SELECT id, code, name, teacher_id, semester, room_id, room, schedule_days, start_time, end_time, schedule_day, schedule_time
@@ -433,7 +467,8 @@ export const updateCourse = async (courseId: string, courseData: UpdateCourseReq
         end_time: sched.endTime,
         schedule_time: sched.scheduleTimeLabel,
       },
-      allCourseRows
+      allCourseRows,
+      roomsCatalog
     );
 
     if (scheduleConflicts.length > 0) {
@@ -547,7 +582,8 @@ export const getCoursesByTeacherId = async (teacherId: string) => {
       [teacherId]
     );
 
-    return rows.map(mapCourseRow);
+    const roomsCatalog = await getRoomsCatalog(true);
+    return rows.map((row) => mapCourseRow(row, roomsCatalog));
   } catch (error) {
     console.error('Error getting courses by teacher:', error);
     throw error;
@@ -591,7 +627,8 @@ export const getCoursesByStudentId = async (studentId: string) => {
       [studentId]
     );
 
-    return rows.map(mapCourseRow);
+    const roomsCatalog = await getRoomsCatalog(true);
+    return rows.map((row) => mapCourseRow(row, roomsCatalog));
   } catch (error) {
     console.error('Error getting courses by student:', error);
     throw error;

@@ -14,6 +14,8 @@ import { api } from '@/lib/api';
 import { User } from '@/types';
 import {
   DEFAULT_SEMESTER,
+  DEPARTMENTS_CATALOG,
+  DepartmentOption,
   findDepartmentOption,
   generateNextStudentId,
   generateNextTeacherCode,
@@ -39,10 +41,18 @@ interface ParsedImportRow {
 
 interface BulkUserImportDialogProps {
   existingUsers: User[];
+  departments?: DepartmentOption[];
+  defaultSemester?: string;
   onImported: () => void;
 }
 
-export function BulkUserImportDialog({ existingUsers, onImported }: BulkUserImportDialogProps) {
+export function BulkUserImportDialog({
+  existingUsers,
+  departments = DEPARTMENTS_CATALOG,
+  defaultSemester = DEFAULT_SEMESTER,
+  onImported,
+}: BulkUserImportDialogProps) {
+  const departmentsCatalog = departments.length > 0 ? departments : DEPARTMENTS_CATALOG;
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<ParsedImportRow[]>([]);
   const [importing, setImporting] = useState(false);
@@ -118,8 +128,8 @@ export function BulkUserImportDialog({ existingUsers, onImported }: BulkUserImpo
         const roleRaw = pick('الصفة (student/teacher)', 'الصفة', 'role').toLowerCase();
         const role: 'student' | 'teacher' =
           roleRaw === 'teacher' || roleRaw === 'معلم' || roleRaw === 'محاضر' ? 'teacher' : 'student';
-        const deptRaw = pick('القسم', 'department') || 'علوم الحاسوب';
-        const department = normalizeDepartmentName(deptRaw) || deptRaw;
+        const deptRaw = pick('القسم', 'department') || departmentsCatalog[0].name;
+        const department = normalizeDepartmentName(deptRaw, departmentsCatalog) || deptRaw;
         const idRaw = pick('الرقم الجامعي / كود المعلم', 'الرقم الجامعي', 'student_id', 'teacher_code');
         const levelOrRank = pick('السنة الدراسية / الدرجة العلمية', 'السنة الدراسية', 'academic_year', 'academic_rank');
         const nationalId = pick('الرقم الوطني', 'national_id') || null;
@@ -130,14 +140,14 @@ export function BulkUserImportDialog({ existingUsers, onImported }: BulkUserImpo
         let studentId: string | null = null;
         let teacherCode: string | null = null;
         if (role === 'student') {
-          studentId = idRaw || generateNextStudentId(workingStudentIds, department, 'year_dept_seq');
+          studentId = idRaw || generateNextStudentId(workingStudentIds, department, 'year_dept_seq', departmentsCatalog);
           workingStudentIds.push(studentId);
         } else {
           teacherCode = idRaw || generateNextTeacherCode(workingTeacherCodes);
           workingTeacherCodes.push(teacherCode);
         }
 
-        const deptDefaultTuition = findDepartmentOption(department)?.defaultTuition ?? 3500;
+        const deptDefaultTuition = findDepartmentOption(department, departmentsCatalog)?.defaultTuition ?? 3500;
         const totalTuition =
           role === 'student'
             ? tuitionRaw !== '' && !isNaN(Number(tuitionRaw))
@@ -207,7 +217,7 @@ export function BulkUserImportDialog({ existingUsers, onImported }: BulkUserImpo
           teacher_code: r.role === 'teacher' ? r.teacher_code : undefined,
           academic_year: r.role === 'student' ? r.academic_year : undefined,
           academic_rank: r.role === 'teacher' ? r.academic_rank : undefined,
-          admission_semester: r.role === 'student' ? DEFAULT_SEMESTER : undefined,
+          admission_semester: r.role === 'student' ? defaultSemester : undefined,
           national_id: r.national_id || undefined,
           phone: r.phone || undefined,
           total_tuition: r.total_tuition,

@@ -2,6 +2,9 @@ import type mysql from 'mysql2/promise';
 import { pool } from '../config/database';
 import {
   DEFAULT_SEMESTER,
+  DEPARTMENTS_CATALOG,
+  ROOMS_CATALOG,
+  SEMESTERS_CATALOG,
   findRoomOption,
   parseCourseTimeRange,
   parseScheduleDays,
@@ -40,6 +43,82 @@ export async function migratePhase4Academic(db: Queryable = pool) {
   await ensureColumn(db, 'courses', 'schedule_days', 'VARCHAR(100) NULL');
   await ensureColumn(db, 'courses', 'start_time', 'VARCHAR(10) NULL');
   await ensureColumn(db, 'courses', 'end_time', 'VARCHAR(10) NULL');
+
+  // Dynamic Academic Catalog tables (departments, rooms, semesters)
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS academic_departments (
+      id              VARCHAR(50)   PRIMARY KEY,
+      code            VARCHAR(20)   NOT NULL UNIQUE,
+      numeric_code    VARCHAR(10)   NOT NULL,
+      name            VARCHAR(150)  NOT NULL UNIQUE,
+      college         VARCHAR(150)  NOT NULL DEFAULT 'كلية تقنية المعلومات',
+      default_tuition DECIMAL(10,2) NOT NULL DEFAULT 3500.00,
+      aliases_json    TEXT          NULL,
+      is_active       BOOLEAN       DEFAULT TRUE,
+      created_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+      updated_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS academic_rooms (
+      id           VARCHAR(50)  PRIMARY KEY,
+      name         VARCHAR(150) NOT NULL UNIQUE,
+      building     VARCHAR(120) NOT NULL DEFAULT 'المبنى الرئيسي',
+      capacity     INT          NOT NULL DEFAULT 40,
+      room_type    ENUM('hall','classroom','lab') NOT NULL DEFAULT 'classroom',
+      aliases_json TEXT         NULL,
+      is_active    BOOLEAN      DEFAULT TRUE,
+      created_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+      updated_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS academic_semesters (
+      id         VARCHAR(50) PRIMARY KEY,
+      name       VARCHAR(80) NOT NULL UNIQUE,
+      is_default BOOLEAN     DEFAULT FALSE,
+      is_active  BOOLEAN     DEFAULT TRUE,
+      created_at TIMESTAMP   DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  const [deptCntRows] = await db.query<any[]>(`SELECT COUNT(*) AS cnt FROM academic_departments`);
+  if ((deptCntRows[0]?.cnt || 0) === 0) {
+    for (const d of DEPARTMENTS_CATALOG) {
+      await db.query(
+        `INSERT IGNORE INTO academic_departments (id, code, numeric_code, name, college, default_tuition, aliases_json, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, TRUE)`,
+        [d.id, d.code, d.numericCode, d.name, d.college, d.defaultTuition, JSON.stringify(d.aliases || [])]
+      );
+    }
+    console.log('[DB] Seeded default academic_departments');
+  }
+
+  const [roomCntRows] = await db.query<any[]>(`SELECT COUNT(*) AS cnt FROM academic_rooms`);
+  if ((roomCntRows[0]?.cnt || 0) === 0) {
+    for (const r of ROOMS_CATALOG) {
+      await db.query(
+        `INSERT IGNORE INTO academic_rooms (id, name, building, capacity, room_type, aliases_json, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, TRUE)`,
+        [r.id, r.name, r.building, r.capacity, r.type, JSON.stringify(r.aliases || [])]
+      );
+    }
+    console.log('[DB] Seeded default academic_rooms');
+  }
+
+  const [semCntRows] = await db.query<any[]>(`SELECT COUNT(*) AS cnt FROM academic_semesters`);
+  if ((semCntRows[0]?.cnt || 0) === 0) {
+    for (let i = 0; i < SEMESTERS_CATALOG.length; i++) {
+      const semName = SEMESTERS_CATALOG[i];
+      await db.query(
+        `INSERT IGNORE INTO academic_semesters (id, name, is_default, is_active) VALUES (?, ?, ?, TRUE)`,
+        [`sem_${i + 1}`, semName, semName === DEFAULT_SEMESTER]
+      );
+    }
+    console.log('[DB] Seeded default academic_semesters');
+  }
 
   // Release unique identifiers held by previously soft-deleted records
   await db.query(

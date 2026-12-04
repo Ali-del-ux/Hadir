@@ -2,6 +2,8 @@ import {
   detectCourseScheduleConflicts,
   detectStudentCourseConflict,
   doCoursesOverlap,
+  findDepartmentOption,
+  findRoomOption,
   formatScheduleDaysLabel,
   formatScheduleTimeLabel,
   generateNextTeacherCode,
@@ -11,6 +13,11 @@ import {
 } from '../../src/utils/academicCatalog';
 import { createCourseSchema } from '../../src/schemas/course.schema';
 import { createUserSchema, bulkCreateUsersSchema } from '../../src/schemas/user.schema';
+import {
+  createDepartmentSchema,
+  createRoomSchema,
+  createSemesterSchema,
+} from '../../src/schemas/catalog.schema';
 
 describe('Academic Catalog, ID Generation & Timetable Conflict Engine', () => {
   test('normalizes legacy department spellings into canonical names', () => {
@@ -209,5 +216,77 @@ describe('Academic Catalog, ID Generation & Timetable Conflict Engine', () => {
       },
     });
     expect(bulkParsed.success).toBe(true);
+  });
+
+  test('supports dynamically supplied department and room catalogs and validates catalog schemas', () => {
+    const customDepts = [
+      {
+        id: 'DEPT-DATA',
+        code: 'DS',
+        numericCode: '06',
+        name: 'علم البيانات',
+        college: 'كلية تقنية المعلومات',
+        defaultTuition: 4800,
+        aliases: ['علم البيانات'],
+      },
+    ];
+    expect(findDepartmentOption('DS', customDepts)?.defaultTuition).toBe(4800);
+    expect(normalizeDepartmentName('علم البيانات', customDepts)).toBe('علم البيانات');
+
+    const customRooms = [
+      {
+        id: 'R-999',
+        name: 'قاعة الابتكار 999',
+        building: 'المبنى الذكي',
+        capacity: 75,
+        type: 'hall' as const,
+        aliases: [],
+      },
+    ];
+    expect(findRoomOption('R-999', null, customRooms)?.capacity).toBe(75);
+
+    const conflicts = detectCourseScheduleConflicts(
+      {
+        code: 'DS-101',
+        name: 'مبادئ البيانات',
+        semester: 'ربيع 2027',
+        room_id: 'R-999',
+        room: 'قاعة الابتكار 999',
+        schedule_days: ['sun', 'tue'],
+        start_time: '09:00',
+        end_time: '10:30',
+      },
+      [
+        {
+          id: 'crs-ds-0',
+          code: 'DS-100',
+          name: 'مدخل علم البيانات',
+          semester: 'ربيع 2027',
+          room_id: 'R-999',
+          room: 'قاعة الابتكار 999',
+          schedule_days: ['tue'],
+          start_time: '09:30',
+          end_time: '11:00',
+        },
+      ],
+      customRooms
+    );
+    expect(conflicts.some((c) => c.type === 'room')).toBe(true);
+
+    expect(
+      createDepartmentSchema.safeParse({
+        body: { code: 'DS', numericCode: '06', name: 'علم البيانات', college: 'تقنية المعلومات', defaultTuition: 4800 },
+      }).success
+    ).toBe(true);
+    expect(
+      createRoomSchema.safeParse({
+        body: { name: 'معمل الروبوتات', building: 'الهندسة', capacity: 32, type: 'lab' },
+      }).success
+    ).toBe(true);
+    expect(
+      createSemesterSchema.safeParse({
+        body: { name: 'ربيع 2027', isDefault: true },
+      }).success
+    ).toBe(true);
   });
 });

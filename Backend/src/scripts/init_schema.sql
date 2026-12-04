@@ -303,3 +303,39 @@ CREATE TABLE login_audit_logs (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_audit_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ─────────────────────────────────────────────────────────────
+--  academic_departments, academic_rooms, academic_semesters
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE academic_departments (
+  id              VARCHAR(50)   PRIMARY KEY,
+  code            VARCHAR(20)   NOT NULL UNIQUE,
+  numeric_code    VARCHAR(10)   NOT NULL,
+  name            VARCHAR(150)  NOT NULL UNIQUE,
+  college         VARCHAR(150)  NOT NULL DEFAULT 'كلية تقنية المعلومات',
+  default_tuition DECIMAL(10,2) NOT NULL DEFAULT 3500.00,
+  aliases_json    TEXT          NULL,
+  is_active       BOOLEAN       DEFAULT TRUE,
+  created_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+  updated_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE academic_rooms (
+  id           VARCHAR(50)  PRIMARY KEY,
+  name         VARCHAR(150) NOT NULL UNIQUE,
+  building     VARCHAR(120) NOT NULL DEFAULT 'المبنى الرئيسي',
+  capacity     INT          NOT NULL DEFAULT 40,
+  room_type    ENUM('hall','classroom','lab') NOT NULL DEFAULT 'classroom',
+  aliases_json TEXT         NULL,
+  is_active    BOOLEAN      DEFAULT TRUE,
+  created_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+  updated_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE academic_semesters (
+  id         VARCHAR(50) PRIMARY KEY,
+  name       VARCHAR(80) NOT NULL UNIQUE,
+  is_default BOOLEAN     DEFAULT FALSE,
+  is_active  BOOLEAN     DEFAULT TRUE,
+  created_at TIMESTAMP   DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

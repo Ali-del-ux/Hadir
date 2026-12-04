@@ -13,6 +13,7 @@ export interface DepartmentOption {
   college: string;
   defaultTuition: number;
   aliases: string[];
+  isActive?: boolean;
 }
 
 export interface RoomOption {
@@ -22,9 +23,24 @@ export interface RoomOption {
   capacity: number;
   type: 'hall' | 'classroom' | 'lab';
   aliases?: string[];
+  isActive?: boolean;
+}
+
+export interface SemesterOption {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  isActive?: boolean;
 }
 
 export const DEFAULT_SEMESTER = 'خريف 2026';
+
+export const SEMESTERS_CATALOG: string[] = [
+  'خريف 2026',
+  'ربيع 2027',
+  'صيف 2027',
+  'خريف 2027',
+];
 
 export const DEPARTMENTS_CATALOG: DepartmentOption[] = [
   {
@@ -114,32 +130,42 @@ export function normalizeArabicText(value: string): string {
     .replace(/\s+/g, ' ');
 }
 
-export function findDepartmentOption(input?: string | null): DepartmentOption | undefined {
+export function findDepartmentOption(
+  input?: string | null,
+  catalog: DepartmentOption[] = DEPARTMENTS_CATALOG
+): DepartmentOption | undefined {
   if (!input) return undefined;
   const norm = normalizeArabicText(input);
-  return DEPARTMENTS_CATALOG.find(
+  return catalog.find(
     (d) =>
       d.id.toLowerCase() === norm ||
       d.code.toLowerCase() === norm ||
       normalizeArabicText(d.name) === norm ||
-      d.aliases.some((a) => normalizeArabicText(a) === norm)
+      (d.aliases || []).some((a) => normalizeArabicText(a) === norm)
   );
 }
 
-export function normalizeDepartmentName(input?: string | null): string | null {
+export function normalizeDepartmentName(
+  input?: string | null,
+  catalog: DepartmentOption[] = DEPARTMENTS_CATALOG
+): string | null {
   if (!input || !input.trim()) return null;
-  const found = findDepartmentOption(input);
+  const found = findDepartmentOption(input, catalog);
   return found ? found.name : input.trim();
 }
 
-export function findRoomOption(roomId?: string | null, roomName?: string | null): RoomOption | undefined {
+export function findRoomOption(
+  roomId?: string | null,
+  roomName?: string | null,
+  catalog: RoomOption[] = ROOMS_CATALOG
+): RoomOption | undefined {
   if (roomId) {
-    const byId = ROOMS_CATALOG.find((r) => r.id === roomId);
+    const byId = catalog.find((r) => r.id === roomId);
     if (byId) return byId;
   }
   if (roomName) {
     const norm = normalizeArabicText(roomName);
-    return ROOMS_CATALOG.find(
+    return catalog.find(
       (r) =>
         normalizeArabicText(r.name) === norm ||
         (r.aliases || []).some((a) => normalizeArabicText(a) === norm)
@@ -313,8 +339,8 @@ export interface ScheduleConflict {
   message: string;
 }
 
-function normalizedRoomKey(c: SchedulableCourseLike): string {
-  const matched = findRoomOption(c.room_id, c.room);
+function normalizedRoomKey(c: SchedulableCourseLike, roomsCatalog: RoomOption[] = ROOMS_CATALOG): string {
+  const matched = findRoomOption(c.room_id, c.room, roomsCatalog);
   if (matched) return matched.id;
   return normalizeArabicText(c.room_id || c.room || '');
 }
@@ -351,10 +377,11 @@ export function doCoursesOverlap(a: SchedulableCourseLike, b: SchedulableCourseL
 
 export function detectCourseScheduleConflicts(
   candidate: SchedulableCourseLike,
-  existingCourses: SchedulableCourseLike[]
+  existingCourses: SchedulableCourseLike[],
+  roomsCatalog: RoomOption[] = ROOMS_CATALOG
 ): ScheduleConflict[] {
   const conflicts: ScheduleConflict[] = [];
-  const candidateRoom = normalizedRoomKey(candidate);
+  const candidateRoom = normalizedRoomKey(candidate, roomsCatalog);
 
   for (const existing of existingCourses) {
     if (candidate.id && existing.id && candidate.id === existing.id) continue;
@@ -363,7 +390,7 @@ export function detectCourseScheduleConflicts(
     if (!overlaps) continue;
 
     const daysText = formatScheduleDaysLabel(overlappingDays);
-    const existingRoom = normalizedRoomKey(existing);
+    const existingRoom = normalizedRoomKey(existing, roomsCatalog);
 
     if (candidateRoom && existingRoom && candidateRoom === existingRoom) {
       conflicts.push({

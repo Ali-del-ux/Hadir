@@ -5,12 +5,20 @@ import { ROLES } from '../utils/permissions';
 import { validateRequest } from '../middleware/validator';
 import { createUserSchema, bulkCreateUsersSchema, updateUserSchema, resetPasswordSchema, getUsersSchema } from '../schemas/user.schema';
 import { createCourseSchema, updateCourseSchema, getCoursesSchema } from '../schemas/course.schema';
+import {
+  createDepartmentSchema,
+  updateDepartmentSchema,
+  createRoomSchema,
+  updateRoomSchema,
+  createSemesterSchema,
+  updateSemesterSchema,
+} from '../schemas/catalog.schema';
 import * as userService from '../services/userService';
 import * as courseService from '../services/courseService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as adminStatsService from '../services/adminStatsService';
+import * as catalogService from '../services/catalogService';
 import { securityLogger } from '../logging/securityLogger';
-import { DEPARTMENTS_CATALOG, ROOMS_CATALOG, WEEK_DAYS_CATALOG, DEFAULT_SEMESTER } from '../utils/academicCatalog';
 
 const router = Router();
 
@@ -24,18 +32,177 @@ const adminCtx = (req: any) => ({
   adminId: req.user?.userId ?? 'unknown',
 });
 
+const handleCatalogRouteError = (res: any, error: any, next: any, dupMessage: string) => {
+  if (error instanceof catalogService.CatalogDomainError) {
+    return res.status(error.status).json({ success: false, message: error.message });
+  }
+  if (error?.code === 'ER_DUP_ENTRY') {
+    return res.status(400).json({ success: false, message: dupMessage });
+  }
+  return next(error);
+};
+
 // ==================== Academic Catalog ====================
 // GET /api/admin/catalog
-router.get('/catalog', (_req, res) => {
-  res.json({
-    success: true,
-    data: {
-      departments: DEPARTMENTS_CATALOG,
-      rooms: ROOMS_CATALOG,
-      weekDays: WEEK_DAYS_CATALOG,
-      defaultSemester: DEFAULT_SEMESTER,
-    },
-  });
+router.get('/catalog', async (req, res, next) => {
+  try {
+    const includeInactive = req.query.includeInactive === 'true';
+    const data = await catalogService.getFullCatalog(includeInactive);
+    res.json({ success: true, data });
+  } catch (error: any) {
+    console.error('Get catalog error:', error);
+    next(error);
+  }
+});
+
+// Departments CRUD
+router.post('/departments', validateRequest(createDepartmentSchema), async (req, res, next) => {
+  try {
+    const dept = await catalogService.createDepartment(req.body);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'DEPARTMENT_CREATED',
+      resourceType: 'department',
+      resourceId: dept.id,
+      detail: { code: dept.code, name: dept.name },
+    });
+    res.status(201).json({ success: true, message: 'تم إضافة القسم الأكاديمي بنجاح', data: dept });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'رمز القسم أو اسمه مسجل مسبقاً');
+  }
+});
+
+router.put('/departments/:id', validateRequest(updateDepartmentSchema), async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const dept = await catalogService.updateDepartment(id, req.body);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'DEPARTMENT_UPDATED',
+      resourceType: 'department',
+      resourceId: dept.id,
+      detail: req.body,
+    });
+    res.json({ success: true, message: 'تم تحديث بيانات القسم بنجاح', data: dept });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'رمز القسم أو اسمه مسجل مسبقاً');
+  }
+});
+
+router.delete('/departments/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    await catalogService.deleteDepartment(id);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'DEPARTMENT_DELETED',
+      resourceType: 'department',
+      resourceId: id,
+    });
+    res.json({ success: true, message: 'تم حذف القسم الأكاديمي بنجاح' });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'تعذر حذف القسم');
+  }
+});
+
+// Rooms CRUD
+router.post('/rooms', validateRequest(createRoomSchema), async (req, res, next) => {
+  try {
+    const room = await catalogService.createRoom(req.body);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'ROOM_CREATED',
+      resourceType: 'room',
+      resourceId: room.id,
+      detail: { name: room.name, capacity: room.capacity },
+    });
+    res.status(201).json({ success: true, message: 'تمت إضافة القاعة بنجاح', data: room });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'اسم القاعة أو معرفها مسجل مسبقاً');
+  }
+});
+
+router.put('/rooms/:id', validateRequest(updateRoomSchema), async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const room = await catalogService.updateRoom(id, req.body);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'ROOM_UPDATED',
+      resourceType: 'room',
+      resourceId: room.id,
+      detail: req.body,
+    });
+    res.json({ success: true, message: 'تم تحديث بيانات القاعة بنجاح', data: room });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'اسم القاعة مسجل مسبقاً');
+  }
+});
+
+router.delete('/rooms/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    await catalogService.deleteRoom(id);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'ROOM_DELETED',
+      resourceType: 'room',
+      resourceId: id,
+    });
+    res.json({ success: true, message: 'تم حذف القاعة بنجاح' });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'تعذر حذف القاعة');
+  }
+});
+
+// Semesters CRUD
+router.post('/semesters', validateRequest(createSemesterSchema), async (req, res, next) => {
+  try {
+    const sem = await catalogService.createSemester(req.body);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'SEMESTER_CREATED',
+      resourceType: 'semester',
+      resourceId: sem.id,
+      detail: { name: sem.name, isDefault: sem.isDefault },
+    });
+    res.status(201).json({ success: true, message: 'تمت إضافة الفصل الدراسي بنجاح', data: sem });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'اسم الفصل الدراسي مسجل مسبقاً');
+  }
+});
+
+router.put('/semesters/:id', validateRequest(updateSemesterSchema), async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const sem = await catalogService.updateSemester(id, req.body);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'SEMESTER_UPDATED',
+      resourceType: 'semester',
+      resourceId: sem.id,
+      detail: req.body,
+    });
+    res.json({ success: true, message: 'تم تحديث الفصل الدراسي بنجاح', data: sem });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'اسم الفصل الدراسي مسجل مسبقاً');
+  }
+});
+
+router.delete('/semesters/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    await catalogService.deleteSemester(id);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'SEMESTER_DELETED',
+      resourceType: 'semester',
+      resourceId: id,
+    });
+    res.json({ success: true, message: 'تم حذف الفصل الدراسي بنجاح' });
+  } catch (error: any) {
+    handleCatalogRouteError(res, error, next, 'تعذر حذف الفصل الدراسي');
+  }
 });
 
 // ==================== Statistics ====================

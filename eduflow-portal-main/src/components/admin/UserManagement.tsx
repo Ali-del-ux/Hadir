@@ -14,6 +14,7 @@ import {
   Sparkles,
   Lock,
   UserCheck,
+  Building2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,19 +43,23 @@ import {
   ACADEMIC_YEARS_CATALOG,
   DEFAULT_SEMESTER,
   DEPARTMENTS_CATALOG,
+  DepartmentOption,
   EMPLOYMENT_TYPES_CATALOG,
   SEMESTERS_CATALOG,
   STUDY_TRACKS_CATALOG,
+  SemesterOption,
   StudentIdPattern,
   findDepartmentOption,
   generateNextStudentId,
   generateNextTeacherCode,
   getRankInfo,
 } from '@/config/academicCatalog';
+import { useAcademicCatalog } from '@/hooks/useAcademicCatalog';
 import { BulkUserImportDialog } from './BulkUserImportDialog';
 
 interface UserManagementProps {
   onBack: () => void;
+  onOpenCatalog?: () => void;
 }
 
 function generateSecurePassword(): string {
@@ -66,7 +71,8 @@ function generateSecurePassword(): string {
   return result;
 }
 
-export function UserManagement({ onBack }: UserManagementProps) {
+export function UserManagement({ onBack, onOpenCatalog }: UserManagementProps) {
+  const { activeDepartments, activeSemesters, defaultSemester } = useAcademicCatalog();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -172,11 +178,25 @@ export function UserManagement({ onBack }: UserManagementProps) {
           subtitle={`${users.length} مستخدم • ترقيم أكاديمي موحّد وتدقيق القيد`}
           onBack={onBack}
         />
-        <div className="flex items-center gap-2">
-          <BulkUserImportDialog existingUsers={users} onImported={fetchUsers} />
+        <div className="flex items-center gap-2 flex-wrap">
+          {onOpenCatalog && (
+            <Button variant="outline" size="sm" onClick={onOpenCatalog} className="gap-1.5 rounded-xl">
+              <Building2 className="w-4 h-4 text-primary" />
+              الأقسام والفصول
+            </Button>
+          )}
+          <BulkUserImportDialog
+            existingUsers={users}
+            departments={activeDepartments}
+            defaultSemester={defaultSemester}
+            onImported={fetchUsers}
+          />
           <AddUserDialog
             existingUsers={users}
             teachers={teachersList}
+            departments={activeDepartments}
+            semesters={activeSemesters}
+            defaultSemester={defaultSemester}
             onAdd={(user) => setUsers((prev) => [user, ...prev])}
           />
         </div>
@@ -229,6 +249,7 @@ export function UserManagement({ onBack }: UserManagementProps) {
           <EditUserDialog
             user={editingUser}
             teachers={teachersList}
+            departments={activeDepartments}
             onClose={() => setEditingUser(null)}
             onUpdate={handleUpdate}
           />
@@ -330,14 +351,16 @@ function UserCard({ user, onDelete, onEdit, onTechSupport }: UserCardProps) {
 interface EditUserDialogProps {
   user: User & { is_active?: boolean | number };
   teachers: User[];
+  departments: DepartmentOption[];
   onClose: () => void;
   onUpdate: (user: Partial<User> & { id: string; is_active?: boolean | number }) => void;
 }
 
-function EditUserDialog({ user, teachers, onClose, onUpdate }: EditUserDialogProps) {
+function EditUserDialog({ user, teachers, departments, onClose, onUpdate }: EditUserDialogProps) {
+  const departmentsList = departments.length > 0 ? departments : DEPARTMENTS_CATALOG;
   const [name, setName] = useState(user.name || '');
   const [email, setEmail] = useState(user.email || '');
-  const [department, setDepartment] = useState(user.department || DEPARTMENTS_CATALOG[0].name);
+  const [department, setDepartment] = useState(user.department || departmentsList[0].name);
   const [studentId, setStudentId] = useState(user.student_id || user.studentId || '');
   const [teacherCode, setTeacherCode] = useState(user.teacher_code || '');
   const [academicYear, setAcademicYear] = useState(user.academic_year || ACADEMIC_YEARS_CATALOG[0]);
@@ -434,7 +457,10 @@ function EditUserDialog({ user, teachers, onClose, onUpdate }: EditUserDialogPro
                   <SelectValue placeholder="اختر القسم..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {DEPARTMENTS_CATALOG.map((dept) => (
+                  {department && !departmentsList.some((d) => d.name === department) && (
+                    <SelectItem value={department}>{department}</SelectItem>
+                  )}
+                  {departmentsList.map((dept) => (
                     <SelectItem key={dept.id} value={dept.name}>
                       {dept.name} ({dept.code})
                     </SelectItem>
@@ -574,17 +600,30 @@ function EditUserDialog({ user, teachers, onClose, onUpdate }: EditUserDialogPro
 interface AddUserDialogProps {
   existingUsers: User[];
   teachers: User[];
+  departments: DepartmentOption[];
+  semesters: SemesterOption[];
+  defaultSemester: string;
   onAdd: (user: User) => void;
 }
 
-function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
+function AddUserDialog({ existingUsers, teachers, departments, semesters, defaultSemester, onAdd }: AddUserDialogProps) {
+  const departmentsList = departments.length > 0 ? departments : DEPARTMENTS_CATALOG;
+  const semesterNames =
+    semesters.length > 0
+      ? semesters.map((s) => s.name)
+      : Array.from(new Set([defaultSemester || DEFAULT_SEMESTER, ...SEMESTERS_CATALOG]));
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<'teacher' | 'student'>('student');
   const [name, setName] = useState('');
-  const [department, setDepartment] = useState(DEPARTMENTS_CATALOG[0].name);
+  const [department, setDepartment] = useState(departmentsList[0].name);
   const [idPattern, setIdPattern] = useState<StudentIdPattern>('year_dept_seq');
   const [studentId, setStudentId] = useState(() =>
-    generateNextStudentId(existingUsers.map((u) => u.student_id || u.studentId), DEPARTMENTS_CATALOG[0].name, 'year_dept_seq')
+    generateNextStudentId(
+      existingUsers.map((u) => u.student_id || u.studentId),
+      departmentsList[0].name,
+      'year_dept_seq',
+      departmentsList
+    )
   );
   const [teacherCode, setTeacherCode] = useState(() =>
     generateNextTeacherCode(existingUsers.filter((u) => u.role === 'teacher').map((u) => u.teacher_code))
@@ -592,7 +631,7 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState(() => generateSecurePassword());
   const [academicYear, setAcademicYear] = useState(ACADEMIC_YEARS_CATALOG[0]);
-  const [admissionSemester, setAdmissionSemester] = useState(DEFAULT_SEMESTER);
+  const [admissionSemester, setAdmissionSemester] = useState(defaultSemester || DEFAULT_SEMESTER);
   const [studyTrack, setStudyTrack] = useState<'regular' | 'parallel' | 'scholarship_50' | 'scholarship_100'>('regular');
   const [academicStatus, setAcademicStatus] = useState<'active' | 'suspended' | 'graduated' | 'withdrawn'>('active');
   const [academicRank, setAcademicRank] = useState<'professor' | 'associate_prof' | 'assistant_prof' | 'lecturer' | 'ta'>('assistant_prof');
@@ -600,7 +639,7 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
   const [advisorId, setAdvisorId] = useState('none');
   const [nationalId, setNationalId] = useState('');
   const [phone, setPhone] = useState('');
-  const [totalTuition, setTotalTuition] = useState<number>(DEPARTMENTS_CATALOG[0].defaultTuition);
+  const [totalTuition, setTotalTuition] = useState<number>(departmentsList[0].defaultTuition);
   const [tuitionManuallyEdited, setTuitionManuallyEdited] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -618,14 +657,14 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
   );
 
   const computeRecommendedTuition = (deptName: string, trackId: string) => {
-    const base = findDepartmentOption(deptName)?.defaultTuition ?? 3500;
+    const base = findDepartmentOption(deptName, departmentsList)?.defaultTuition ?? 3500;
     const discountPct = STUDY_TRACKS_CATALOG.find((t) => t.id === trackId)?.discountPercent ?? 0;
     return Math.round(base * (1 - discountPct / 100));
   };
 
   const resetForm = (targetRole: 'student' | 'teacher' = 'student') => {
-    const defaultDept = DEPARTMENTS_CATALOG[0].name;
-    const nextSid = generateNextStudentId(existingStudentIds, defaultDept, idPattern);
+    const defaultDept = departmentsList[0].name;
+    const nextSid = generateNextStudentId(existingStudentIds, defaultDept, idPattern, departmentsList);
     const nextTch = generateNextTeacherCode(existingTeacherCodes);
     setRole(targetRole);
     setName('');
@@ -635,7 +674,7 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
     setEmail(targetRole === 'student' ? `${nextSid.toLowerCase()}@student.edu` : `${nextTch.toLowerCase()}@university.edu`);
     setPassword(generateSecurePassword());
     setAcademicYear(ACADEMIC_YEARS_CATALOG[0]);
-    setAdmissionSemester(DEFAULT_SEMESTER);
+    setAdmissionSemester(defaultSemester || semesterNames[0] || DEFAULT_SEMESTER);
     setStudyTrack('regular');
     setAcademicStatus('active');
     setAcademicRank('assistant_prof');
@@ -659,7 +698,7 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
   const handleRoleChange = (nextRole: 'student' | 'teacher') => {
     setRole(nextRole);
     if (nextRole === 'student') {
-      const nextSid = generateNextStudentId(existingStudentIds, department, idPattern);
+      const nextSid = generateNextStudentId(existingStudentIds, department, idPattern, departmentsList);
       setStudentId(nextSid);
       setEmail(`${nextSid.toLowerCase()}@student.edu`);
     } else {
@@ -672,7 +711,7 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
   const handleDepartmentChange = (nextDept: string) => {
     setDepartment(nextDept);
     if (role === 'student') {
-      const nextSid = generateNextStudentId(existingStudentIds, nextDept, idPattern);
+      const nextSid = generateNextStudentId(existingStudentIds, nextDept, idPattern, departmentsList);
       setStudentId(nextSid);
       if (!email || email.endsWith('@student.edu')) {
         setEmail(`${nextSid.toLowerCase()}@student.edu`);
@@ -693,7 +732,7 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
   const handleRegenerateId = (patternOverride?: StudentIdPattern) => {
     const activePattern = patternOverride || idPattern;
     if (role === 'student') {
-      const nextSid = generateNextStudentId(existingStudentIds, department, activePattern);
+      const nextSid = generateNextStudentId(existingStudentIds, department, activePattern, departmentsList);
       setStudentId(nextSid);
       setEmail(`${nextSid.toLowerCase()}@student.edu`);
     } else {
@@ -742,7 +781,7 @@ function AddUserDialog({ existingUsers, teachers, onAdd }: AddUserDialogProps) {
 
     try {
       setSubmitting(true);
-      const baseDeptTuition = findDepartmentOption(department)?.defaultTuition ?? 3500;
+      const baseDeptTuition = findDepartmentOption(department, departmentsList)?.defaultTuition ?? 3500;
       const discountVal = role === 'student' ? Math.max(0, baseDeptTuition - Number(totalTuition || 0)) : 0;
 
       const userData: Record<string, any> = {
@@ -895,7 +934,7 @@ ${idLabel}
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {DEPARTMENTS_CATALOG.map((d) => (
+                    {departmentsList.map((d) => (
                       <SelectItem key={d.id} value={d.name}>
                         {d.name} ({d.code})
                       </SelectItem>
@@ -965,7 +1004,7 @@ ${idLabel}
                     <Select value={admissionSemester} onValueChange={setAdmissionSemester}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {SEMESTERS_CATALOG.map((sem) => (
+                        {semesterNames.map((sem) => (
                           <SelectItem key={sem} value={sem}>{sem}</SelectItem>
                         ))}
                       </SelectContent>

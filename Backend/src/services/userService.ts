@@ -2,11 +2,8 @@ import crypto from 'crypto';
 import { pool } from '../config/database';
 import { hashPassword } from './authService';
 import { User } from '../types';
-import {
-  findDepartmentOption,
-  generateNextTeacherCode,
-  normalizeDepartmentName,
-} from '../utils/academicCatalog';
+import { generateNextTeacherCode } from '../utils/academicCatalog';
+import { getSemestersCatalog, resolveDepartmentFromCatalog } from './catalogService';
 
 export interface CreateUserRequest {
   name: string;
@@ -166,7 +163,8 @@ export const createUser = async (userData: CreateUserRequest) => {
     const normalizedTeacherCodeInput =
       userData.role === 'teacher' ? userData.teacher_code?.trim() || null : null;
     const normalizedNationalId = userData.national_id?.trim() || null;
-    const normalizedDepartment = normalizeDepartmentName(userData.department);
+    const resolvedDepartment = await resolveDepartmentFromCatalog(userData.department);
+    const normalizedDepartment = resolvedDepartment.normalizedName;
 
     const [existing] = await connection.execute<any[]>(
       `SELECT id, email, student_id, teacher_code, national_id FROM users 
@@ -223,7 +221,15 @@ export const createUser = async (userData: CreateUserRequest) => {
     const academicStatus = userData.academic_status || 'active';
     const academicRank = userData.role === 'teacher' ? userData.academic_rank || 'assistant_prof' : null;
     const employmentType = userData.role === 'teacher' ? userData.employment_type || 'full_time' : null;
-    const admissionSemester = userData.role === 'student' ? userData.admission_semester || 'خريف 2026' : null;
+    let admissionSemester: string | null = null;
+    if (userData.role === 'student') {
+      if (userData.admission_semester) {
+        admissionSemester = userData.admission_semester;
+      } else {
+        const semesters = await getSemestersCatalog();
+        admissionSemester = semesters.find((s) => s.isDefault)?.name || 'خريف 2026';
+      }
+    }
     const studyTrack = userData.role === 'student' ? userData.study_track || 'regular' : 'regular';
     const advisorId = userData.role === 'student' ? userData.advisor_id || null : null;
 
@@ -259,7 +265,7 @@ export const createUser = async (userData: CreateUserRequest) => {
 
     // Auto-create financial ledger record for new students using specified or department tuition
     if (userData.role === 'student') {
-      const deptDefault = findDepartmentOption(normalizedDepartment)?.defaultTuition ?? 3500;
+      const deptDefault = resolvedDepartment.option?.defaultTuition ?? 3500;
       const discountVal =
         userData.discount !== undefined && userData.discount !== null
           ? Math.max(0, Number(userData.discount))
@@ -406,8 +412,9 @@ export const updateUser = async (userId: string, userData: UpdateUserRequest) =>
       params.push(cleanTeacherCode);
     }
     if (userData.department !== undefined) {
+      const resolvedDepartment = await resolveDepartmentFromCatalog(userData.department);
       updates.push('department = ?');
-      params.push(normalizeDepartmentName(userData.department));
+      params.push(resolvedDepartment.normalizedName);
     }
     if (userData.academic_year !== undefined) {
       updates.push('academic_year = ?');

@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   TableProperties,
   CheckCircle2,
+  Building2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,8 +39,11 @@ import {
   DAY_PRESETS,
   DEFAULT_SEMESTER,
   DEPARTMENTS_CATALOG,
+  DepartmentOption,
   ROOMS_CATALOG,
+  RoomOption,
   SEMESTERS_CATALOG,
+  SemesterOption,
   TIME_SLOTS_CATALOG,
   WEEK_DAYS_CATALOG,
   WeekDayKey,
@@ -51,12 +55,15 @@ import {
   parseCourseTimeRange,
   parseScheduleDays,
 } from '@/config/academicCatalog';
+import { useAcademicCatalog } from '@/hooks/useAcademicCatalog';
 
 interface CourseManagementProps {
   onBack: () => void;
+  onOpenCatalog?: () => void;
 }
 
-export function CourseManagement({ onBack }: CourseManagementProps) {
+export function CourseManagement({ onBack, onOpenCatalog }: CourseManagementProps) {
+  const { activeDepartments, activeRooms, activeSemesters, defaultSemester } = useAcademicCatalog();
   const [courses, setCourses] = useState<Course[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -127,7 +134,13 @@ export function CourseManagement({ onBack }: CourseManagementProps) {
           subtitle={`${courses.length} مقرر معتمد • جدولة مهيكلة خالية من التعارضات`}
           onBack={onBack}
         />
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {onOpenCatalog && (
+            <Button variant="outline" size="sm" onClick={onOpenCatalog} className="gap-1.5 rounded-xl">
+              <Building2 className="w-4 h-4 text-primary" />
+              الأقسام والقاعات
+            </Button>
+          )}
           <div className="flex rounded-xl border border-border bg-card p-1">
             <button
               type="button"
@@ -153,6 +166,10 @@ export function CourseManagement({ onBack }: CourseManagementProps) {
           <AddCourseDialog
             existingCourses={courses}
             teachers={users}
+            departments={activeDepartments}
+            rooms={activeRooms}
+            semesters={activeSemesters}
+            defaultSemester={defaultSemester}
             onAdd={(course) => setCourses((prev) => [course, ...prev])}
           />
         </div>
@@ -197,6 +214,10 @@ export function CourseManagement({ onBack }: CourseManagementProps) {
             course={editingCourse}
             existingCourses={courses}
             teachers={users}
+            departments={activeDepartments}
+            rooms={activeRooms}
+            semesters={activeSemesters}
+            defaultSemester={defaultSemester}
             onClose={() => setEditingCourse(null)}
             onUpdated={(saved) => {
               setCourses((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
@@ -399,7 +420,14 @@ interface CourseFormState {
   description: string;
 }
 
-interface CourseFormFieldsProps {
+interface CourseCatalogContextProps {
+  departments: DepartmentOption[];
+  rooms: RoomOption[];
+  semesters: SemesterOption[];
+  defaultSemester: string;
+}
+
+interface CourseFormFieldsProps extends CourseCatalogContextProps {
   courseId?: string;
   state: CourseFormState;
   setState: React.Dispatch<React.SetStateAction<CourseFormState>>;
@@ -417,12 +445,22 @@ function CourseFormFields({
   setState,
   teachers,
   existingCourses,
+  departments,
+  rooms,
+  semesters,
+  defaultSemester,
   onSubmit,
   onCancel,
   submitLabel,
   submitting,
 }: CourseFormFieldsProps) {
-  const selectedRoom = findRoomOption(state.roomId);
+  const departmentsList = departments.length > 0 ? departments : DEPARTMENTS_CATALOG;
+  const roomsList = rooms.length > 0 ? rooms : ROOMS_CATALOG;
+  const semesterNames =
+    semesters.length > 0
+      ? semesters.map((s) => s.name)
+      : Array.from(new Set([defaultSemester || DEFAULT_SEMESTER, ...SEMESTERS_CATALOG]));
+  const selectedRoom = findRoomOption(state.roomId, null, roomsList);
 
   const timeValidationError = useMemo(() => {
     const parsed = parseCourseTimeRange(state.startTime, state.endTime);
@@ -452,9 +490,10 @@ function CourseFormFields({
         start_time: state.startTime,
         end_time: state.endTime,
       },
-      existingCourses
+      existingCourses,
+      roomsList
     );
-  }, [courseId, state, selectedRoom, existingCourses, timeValidationError]);
+  }, [courseId, state, selectedRoom, existingCourses, roomsList, timeValidationError]);
 
   const toggleDay = (dayKey: WeekDayKey) => {
     setState((prev) => {
@@ -514,7 +553,10 @@ function CourseFormFields({
           <Select value={state.department} onValueChange={(v) => setState((p) => ({ ...p, department: v }))}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {DEPARTMENTS_CATALOG.map((d) => (
+              {state.department && !departmentsList.some((d) => d.name === state.department) && (
+                <SelectItem value={state.department}>{state.department}</SelectItem>
+              )}
+              {departmentsList.map((d) => (
                 <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>
               ))}
             </SelectContent>
@@ -525,7 +567,10 @@ function CourseFormFields({
           <Select value={state.semester} onValueChange={(v) => setState((p) => ({ ...p, semester: v }))}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {SEMESTERS_CATALOG.map((s) => (
+              {state.semester && !semesterNames.includes(state.semester) && (
+                <SelectItem value={state.semester}>{state.semester}</SelectItem>
+              )}
+              {semesterNames.map((s) => (
                 <SelectItem key={s} value={s}>{s}</SelectItem>
               ))}
             </SelectContent>
@@ -589,7 +634,7 @@ function CourseFormFields({
           <Select
             value={state.roomId}
             onValueChange={(v) => {
-              const nextRoom = findRoomOption(v);
+              const nextRoom = findRoomOption(v, null, roomsList);
               setState((p) => ({
                 ...p,
                 roomId: v,
@@ -601,7 +646,7 @@ function CourseFormFields({
               <SelectValue placeholder="اختر القاعة..." />
             </SelectTrigger>
             <SelectContent>
-              {ROOMS_CATALOG.map((r) => {
+              {roomsList.map((r) => {
                 const roomBusy =
                   state.scheduleDays.length > 0 &&
                   !timeValidationError &&
@@ -617,7 +662,8 @@ function CourseFormFields({
                       start_time: state.startTime,
                       end_time: state.endTime,
                     },
-                    existingCourses
+                    existingCourses,
+                    roomsList
                   ).some((c) => c.type === 'room');
 
                 return (
@@ -756,18 +802,25 @@ function CourseFormFields({
   );
 }
 
-function buildInitialCourseState(course?: Course): CourseFormState {
+function buildInitialCourseState(
+  course: Course | undefined,
+  catalog?: Partial<CourseCatalogContextProps>
+): CourseFormState {
+  const departmentsList = catalog?.departments?.length ? catalog.departments : DEPARTMENTS_CATALOG;
+  const roomsList = catalog?.rooms?.length ? catalog.rooms : ROOMS_CATALOG;
+  const defaultSem = catalog?.defaultSemester || DEFAULT_SEMESTER;
+
   if (!course) {
     const firstSlot = TIME_SLOTS_CATALOG[0];
     return {
       name: '',
       code: '',
-      department: DEPARTMENTS_CATALOG[0].name,
-      semester: DEFAULT_SEMESTER,
+      department: departmentsList[0].name,
+      semester: defaultSem,
       teacherId: 'none',
       creditHours: 3,
-      capacity: 40,
-      roomId: ROOMS_CATALOG[0].id,
+      capacity: roomsList[0].capacity || 40,
+      roomId: roomsList[0].id,
       scheduleDays: ['sun', 'tue'],
       slotId: firstSlot.id,
       startTime: firstSlot.start,
@@ -781,17 +834,17 @@ function buildInitialCourseState(course?: Course): CourseFormState {
   const start = tr?.start || '08:30';
   const end = tr?.end || '10:00';
   const matchedSlot = TIME_SLOTS_CATALOG.find((s) => s.start === start && s.end === end);
-  const roomOpt = findRoomOption(course.room_id, course.room);
+  const roomOpt = findRoomOption(course.room_id, course.room, roomsList);
 
   return {
     name: course.name || '',
     code: course.code || '',
-    department: course.department || DEPARTMENTS_CATALOG[0].name,
-    semester: course.semester || DEFAULT_SEMESTER,
+    department: course.department || departmentsList[0].name,
+    semester: course.semester || defaultSem,
     teacherId: course.teacher_id || (course as any).teacherId || 'none',
     creditHours: course.credit_hours || (course as any).creditHours || 3,
     capacity: course.capacity || roomOpt?.capacity || 40,
-    roomId: roomOpt?.id || ROOMS_CATALOG[0].id,
+    roomId: roomOpt?.id || roomsList[0].id,
     scheduleDays: days.length > 0 ? days : ['sun', 'tue'],
     slotId: matchedSlot ? matchedSlot.id : 'custom',
     startTime: start,
@@ -800,7 +853,7 @@ function buildInitialCourseState(course?: Course): CourseFormState {
   };
 }
 
-interface EditCourseDialogProps {
+interface EditCourseDialogProps extends CourseCatalogContextProps {
   course: Course;
   existingCourses: Course[];
   teachers: User[];
@@ -808,13 +861,26 @@ interface EditCourseDialogProps {
   onUpdated: (course: Course) => void;
 }
 
-function EditCourseDialog({ course, existingCourses, teachers, onClose, onUpdated }: EditCourseDialogProps) {
-  const [state, setState] = useState<CourseFormState>(() => buildInitialCourseState(course));
+function EditCourseDialog({
+  course,
+  existingCourses,
+  teachers,
+  departments,
+  rooms,
+  semesters,
+  defaultSemester,
+  onClose,
+  onUpdated,
+}: EditCourseDialogProps) {
+  const roomsList = rooms.length > 0 ? rooms : ROOMS_CATALOG;
+  const [state, setState] = useState<CourseFormState>(() =>
+    buildInitialCourseState(course, { departments, rooms: roomsList, defaultSemester })
+  );
   const [submitting, setSubmitting] = useState(false);
   const { toast } = useToast();
 
   const handleSubmit = async () => {
-    const roomOpt = findRoomOption(state.roomId);
+    const roomOpt = findRoomOption(state.roomId, null, roomsList);
     try {
       setSubmitting(true);
       const payload = {
@@ -861,6 +927,10 @@ function EditCourseDialog({ course, existingCourses, teachers, onClose, onUpdate
           setState={setState}
           teachers={teachers}
           existingCourses={existingCourses}
+          departments={departments}
+          rooms={rooms}
+          semesters={semesters}
+          defaultSemester={defaultSemester}
           onSubmit={handleSubmit}
           onCancel={onClose}
           submitLabel="حفظ التعديلات"
@@ -871,27 +941,38 @@ function EditCourseDialog({ course, existingCourses, teachers, onClose, onUpdate
   );
 }
 
-interface AddCourseDialogProps {
+interface AddCourseDialogProps extends CourseCatalogContextProps {
   existingCourses: Course[];
   teachers: User[];
   onAdd: (course: Course) => void;
 }
 
-function AddCourseDialog({ existingCourses, teachers, onAdd }: AddCourseDialogProps) {
+function AddCourseDialog({
+  existingCourses,
+  teachers,
+  departments,
+  rooms,
+  semesters,
+  defaultSemester,
+  onAdd,
+}: AddCourseDialogProps) {
+  const roomsList = rooms.length > 0 ? rooms : ROOMS_CATALOG;
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState<CourseFormState>(() => buildInitialCourseState());
+  const [state, setState] = useState<CourseFormState>(() =>
+    buildInitialCourseState(undefined, { departments, rooms: roomsList, defaultSemester })
+  );
   const [submitting, setSubmitting] = useState(false);
   const { toast } = useToast();
 
   const handleOpenChange = (isOpen: boolean) => {
     setOpen(isOpen);
     if (isOpen) {
-      setState(buildInitialCourseState());
+      setState(buildInitialCourseState(undefined, { departments, rooms: roomsList, defaultSemester }));
     }
   };
 
   const handleSubmit = async () => {
-    const roomOpt = findRoomOption(state.roomId);
+    const roomOpt = findRoomOption(state.roomId, null, roomsList);
     try {
       setSubmitting(true);
       const courseData = {
@@ -947,6 +1028,10 @@ function AddCourseDialog({ existingCourses, teachers, onAdd }: AddCourseDialogPr
           setState={setState}
           teachers={teachers}
           existingCourses={existingCourses}
+          departments={departments}
+          rooms={rooms}
+          semesters={semesters}
+          defaultSemester={defaultSemester}
           onSubmit={handleSubmit}
           submitLabel="تأكيد حفظ المقرر والجدول"
           submitting={submitting}

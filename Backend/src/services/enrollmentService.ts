@@ -3,6 +3,7 @@ import {
   detectCourseScheduleConflicts,
   detectStudentCourseConflict,
 } from '../utils/academicCatalog';
+import { getRoomsCatalog } from './catalogService';
 import { ConflictError } from './courseService';
 
 // Assign teacher to course (strictly checks teacher timetable conflicts)
@@ -34,9 +35,11 @@ export const assignTeacher = async (courseId: string, teacherId: string) => {
       [teacherId, courseId]
     );
 
+    const roomsCatalog = await getRoomsCatalog(true);
     const conflicts = detectCourseScheduleConflicts(
       { ...courseRows[0], teacher_id: teacherId },
-      teacherCourses
+      teacherCourses,
+      roomsCatalog
     );
     if (conflicts.length > 0) {
       throw new ConflictError(conflicts[0].message, conflicts);

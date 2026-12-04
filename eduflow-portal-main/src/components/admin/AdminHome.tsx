@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Users, BookOpen, GraduationCap, Settings, ArrowLeft, ShieldCheck, Sparkles, UserPlus, FileSpreadsheet, Lock, CreditCard, TrendingUp, DollarSign } from 'lucide-react';
+import { Users, BookOpen, GraduationCap, Settings, ArrowLeft, ShieldCheck, Sparkles, UserPlus, FileSpreadsheet, Lock, CreditCard, TrendingUp, DollarSign, Building2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 
@@ -151,7 +151,25 @@ export function AdminHome({ onNavigate }: AdminHomeProps) {
       <div className="space-y-4">
         <h3 className="text-lg font-black text-foreground">وحدات الإدارة الأكاديمية</h3>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <button
+            onClick={() => onNavigate('catalog')}
+            className="p-6 rounded-3xl bg-card border border-border/60 hover:border-cyan-500/40 hover:shadow-lg transition-all text-right group flex flex-col justify-between space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 flex items-center justify-center text-cyan-600 group-hover:scale-105 transition-transform">
+                <Building2 className="w-7 h-7" />
+              </div>
+              <ArrowLeft className="w-5 h-5 text-muted-foreground group-hover:text-cyan-600 transition-colors" />
+            </div>
+            <div>
+              <h4 className="font-extrabold text-base text-foreground">الأقسام والقاعات والفصول</h4>
+              <p className="text-xs text-muted-foreground mt-1">
+                إضافة وتعديل الأقسام الأكاديمية والرسوم الدراسية والقاعات والفصل الفعّال
+              </p>
+            </div>
+          </button>
+
           <button
             onClick={() => onNavigate('users')}
             className="p-6 rounded-3xl bg-card border border-border/60 hover:border-primary/40 hover:shadow-lg transition-all text-right group flex flex-col justify-between space-y-4"

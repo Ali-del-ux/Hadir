@@ -1,11 +1,12 @@
 import { useState, useMemo } from 'react';
-import { Home, Users, BookOpen, UserPlus, User, Settings, CreditCard } from 'lucide-react';
+import { Home, Users, BookOpen, UserPlus, User, Settings, CreditCard, Building2 } from 'lucide-react';
 import { AppShell, NavItem } from '@/components/layout/AppShell';
 import { AdminHome } from '@/components/admin/AdminHome';
 import { UserManagement } from '@/components/admin/UserManagement';
 import { CourseManagement } from '@/components/admin/CourseManagement';
 import { EnrollmentManagement } from '@/components/admin/EnrollmentManagement';
 import { AdminFinancials } from '@/components/admin/AdminFinancials';
+import { CatalogManagement } from '@/components/admin/CatalogManagement';
 import { ProfileView } from '@/components/shared/ProfileView';
 import { SettingsView } from '@/components/shared/SettingsView';
 
@@ -14,6 +15,7 @@ export function AdminDashboard() {
 
   const navItems: NavItem[] = useMemo(() => [
     { id: 'home', icon: Home, label: 'لوحة الإحصائيات' },
+    { id: 'catalog', icon: Building2, label: 'الأقسام والقاعات والفصول' },
     { id: 'users', icon: Users, label: 'إدارة المستخدمين والدعم' },
     { id: 'financials', icon: CreditCard, label: 'الشؤون المالية والتجميد' },
     { id: 'courses', icon: BookOpen, label: 'المقررات والشُعب' },
@@ -30,12 +32,14 @@ export function AdminDashboard() {
     switch (activeTab) {
       case 'home':
         return <AdminHome onNavigate={handleNavigate} />;
+      case 'catalog':
+        return <CatalogManagement onBack={() => setActiveTab('home')} />;
       case 'users':
-        return <UserManagement onBack={() => setActiveTab('home')} />;
+        return <UserManagement onBack={() => setActiveTab('home')} onOpenCatalog={() => setActiveTab('catalog')} />;
       case 'financials':
         return <AdminFinancials onBack={() => setActiveTab('home')} />;
       case 'courses':
-        return <CourseManagement onBack={() => setActiveTab('home')} />;
+        return <CourseManagement onBack={() => setActiveTab('home')} onOpenCatalog={() => setActiveTab('catalog')} />;
       case 'enrollment':
         return <EnrollmentManagement onBack={() => setActiveTab('home')} />;
       case 'profile':
