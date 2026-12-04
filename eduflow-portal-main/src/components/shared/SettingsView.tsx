@@ -26,11 +26,13 @@ import { useToast } from '@/hooks/use-toast';
 import { api } from '@/lib/api';
 
 export function SettingsView() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { darkMode, toggleDarkMode, fontSize, setFontSize } = useTheme();
   const { toast } = useToast();
 
-  const [activeSubTab, setActiveSubTab] = useState<'appearance' | 'security' | 'password'>('appearance');
+  const [activeSubTab, setActiveSubTab] = useState<'appearance' | 'security' | 'password'>(
+    user?.must_change_password ? 'password' : 'appearance'
+  );
 
   // 2FA state
   const [secLoading, setSecLoading] = useState(false);
@@ -189,6 +191,7 @@ export function SettingsView() {
     try {
       setChangingPass(true);
       await api.put('/auth/password', { currentPassword, newPassword });
+      await refreshUser();
       toast({ title: 'تم التغيير', description: 'تم تحديث كلمة المرور بنجاح' });
       setCurrentPassword('');
       setNewPassword('');

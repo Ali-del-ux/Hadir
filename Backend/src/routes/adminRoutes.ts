@@ -3,13 +3,14 @@ import { authenticate } from '../middleware/authenticate';
 import { authorize } from '../middleware/authorize';
 import { ROLES } from '../utils/permissions';
 import { validateRequest } from '../middleware/validator';
-import { createUserSchema, updateUserSchema, resetPasswordSchema, getUsersSchema } from '../schemas/user.schema';
+import { createUserSchema, bulkCreateUsersSchema, updateUserSchema, resetPasswordSchema, getUsersSchema } from '../schemas/user.schema';
 import { createCourseSchema, updateCourseSchema, getCoursesSchema } from '../schemas/course.schema';
 import * as userService from '../services/userService';
 import * as courseService from '../services/courseService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as adminStatsService from '../services/adminStatsService';
 import { securityLogger } from '../logging/securityLogger';
+import { DEPARTMENTS_CATALOG, ROOMS_CATALOG, WEEK_DAYS_CATALOG, DEFAULT_SEMESTER } from '../utils/academicCatalog';
 
 const router = Router();
 
@@ -21,6 +22,20 @@ router.use(authorize(ROLES.ADMIN));
 const adminCtx = (req: any) => ({
   ip: req.ip ?? 'unknown',
   adminId: req.user?.userId ?? 'unknown',
+});
+
+// ==================== Academic Catalog ====================
+// GET /api/admin/catalog
+router.get('/catalog', (_req, res) => {
+  res.json({
+    success: true,
+    data: {
+      departments: DEPARTMENTS_CATALOG,
+      rooms: ROOMS_CATALOG,
+      weekDays: WEEK_DAYS_CATALOG,
+      defaultSemester: DEFAULT_SEMESTER,
+    },
+  });
 });
 
 // ==================== Statistics ====================
@@ -86,10 +101,39 @@ router.post('/users', validateRequest(createUserSchema), async (req, res, next) 
     console.error('Create user error:', error);
     if (
       error.message === 'Email or student ID already exists' ||
-      error.message === 'A secure password is required for new users'
+      error.message === 'A secure password is required for new users' ||
+      error.message === 'الرقم الوطني مسجل مسبقاً لمستخدم آخر' ||
+      error.message === 'كود المحاضر مستخدم مسبقاً'
     ) {
       return res.status(400).json({ success: false, message: error.message });
     }
+    next(error);
+  }
+});
+
+// POST /api/admin/users/bulk
+router.post('/users/bulk', validateRequest(bulkCreateUsersSchema), async (req, res, next) => {
+  try {
+    const { users } = req.body as { users: userService.CreateUserRequest[] };
+    for (const u of users) {
+      if (u.role === 'student' && !(u.student_id || u.studentId)) {
+        return res.status(400).json({ success: false, message: `الرقم الجامعي مطلوب للطالب ${u.name}` });
+      }
+    }
+    const result = await userService.bulkCreateUsers(users);
+    securityLogger.adminAction({
+      ...adminCtx(req),
+      action: 'USERS_BULK_CREATED',
+      resourceType: 'user',
+      detail: { createdCount: result.created.length, failedCount: result.failed.length },
+    });
+    res.status(201).json({
+      success: true,
+      message: `تم استيراد ${result.created.length} مستخدم بنجاح`,
+      data: result,
+    });
+  } catch (error: any) {
+    console.error('Bulk create users error:', error);
     next(error);
   }
 });
@@ -111,7 +155,12 @@ router.put('/users/:id', validateRequest(updateUserSchema), async (req, res, nex
     if (error.message === 'User not found') {
       return res.status(404).json({ success: false, message: error.message });
     }
-    if (error.message === 'Email or student ID already exists') {
+    if (
+      error.message === 'Email or student ID already exists' ||
+      error.message === 'الرقم الوطني مسجل مسبقاً لمستخدم آخر' ||
+      error.message === 'كود المحاضر مستخدم مسبقاً' ||
+      error.message === 'لا يمكن تغيير صفة المستخدم لوجود مقررات أو تسجيلات مرتبطة به'
+    ) {
       return res.status(400).json({ success: false, message: error.message });
     }
     next(error);
@@ -200,6 +249,12 @@ router.post('/courses', validateRequest(createCourseSchema), async (req, res, ne
     res.status(201).json({ success: true, message: 'Course created successfully', data: course });
   } catch (error: any) {
     console.error('Create course error:', error);
+    if (error instanceof courseService.ConflictError) {
+      return res.status(409).json({ success: false, message: error.message, conflicts: error.conflicts });
+    }
+    if (error instanceof courseService.ValidationDomainError) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
     next(error);
   }
 });
@@ -218,6 +273,15 @@ router.put('/courses/:id', validateRequest(updateCourseSchema), async (req, res,
     res.json({ success: true, message: 'Course updated successfully', data: course });
   } catch (error: any) {
     console.error('Update course error:', error);
+    if (error instanceof courseService.ConflictError) {
+      return res.status(409).json({ success: false, message: error.message, conflicts: error.conflicts });
+    }
+    if (error instanceof courseService.ValidationDomainError) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    if (error.message === 'Course not found') {
+      return res.status(404).json({ success: false, message: error.message });
+    }
     next(error);
   }
 });
@@ -257,6 +321,9 @@ router.post('/courses/:courseId/assign-teacher', async (req, res, next) => {
     res.json({ success: true, message: 'Teacher assigned successfully', data: result });
   } catch (error: any) {
     console.error('Assign teacher error:', error);
+    if (error instanceof courseService.ConflictError) {
+      return res.status(409).json({ success: false, message: error.message, conflicts: error.conflicts });
+    }
     next(error);
   }
 });
@@ -278,6 +345,12 @@ router.post('/courses/:courseId/enroll', async (req, res, next) => {
     res.json({ success: true, message: 'Student enrolled successfully', data: result });
   } catch (error: any) {
     console.error('Enroll student error:', error);
+    if (error instanceof courseService.ConflictError) {
+      return res.status(409).json({ success: false, message: error.message, conflicts: error.conflicts });
+    }
+    if (error.message && (error.message.includes('المقرر') || error.message.includes('الطالب'))) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
     next(error);
   }
 });

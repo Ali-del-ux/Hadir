@@ -5,15 +5,23 @@ const SAFE_STRING_MSG = 'Input contains invalid symbols. Only letters, numbers, 
 
 const safeString = z.string().regex(SAFE_STRING_REGEX, SAFE_STRING_MSG);
 
+const weekDayEnum = z.enum(['sat', 'sun', 'mon', 'tue', 'wed', 'thu']);
+const hhmmRegex = /^\d{2}:\d{2}$/;
+
 export const createCourseSchema = z.object({
   body: z.object({
     code: safeString.min(2, 'Course code is required').max(30, 'Course code is too long'),
     name: safeString.min(2, 'Course name is required').max(150, 'Course name is too long'),
+    department: safeString.max(150).optional().nullable(),
     teacher_id: safeString.max(50, 'Teacher ID is too long').optional().nullable(),
     description: safeString.max(500, 'Description is too long').optional().nullable(),
     credit_hours: z.coerce.number().int().min(1).max(10).optional().nullable(),
-    semester: safeString.max(20).optional().nullable(),
+    semester: safeString.max(50).optional().nullable(),
     capacity: z.coerce.number().int().min(1).max(500).optional().nullable(),
+    room_id: safeString.max(50).optional().nullable(),
+    schedule_days: z.array(weekDayEnum).min(1).max(6).optional().nullable(),
+    start_time: z.string().regex(hhmmRegex, 'Invalid start time (HH:mm)').optional().nullable(),
+    end_time: z.string().regex(hhmmRegex, 'Invalid end time (HH:mm)').optional().nullable(),
     schedule_day: safeString.max(100).optional().nullable(),
     schedule_time: safeString.max(100).optional().nullable(),
     room: safeString.max(100).optional().nullable(),
@@ -25,6 +33,7 @@ export const updateCourseSchema = z.object({
     id: safeString.optional(),
     code: safeString.min(2, 'Course code is required').max(30, 'Course code is too long').optional(),
     name: safeString.min(2, 'Course name is required').max(150, 'Course name is too long').optional(),
+    department: safeString.max(150).optional().nullable(),
     teacher_id: safeString.max(50, 'Teacher ID is too long').optional().nullable(),
     teacher_name: z.string().optional().nullable(),
     teacher_department: z.string().optional().nullable(),
@@ -32,8 +41,12 @@ export const updateCourseSchema = z.object({
     lectures_count: z.number().optional().nullable(),
     description: safeString.max(500, 'Description is too long').optional().nullable(),
     credit_hours: z.coerce.number().int().min(1).max(10).optional().nullable(),
-    semester: safeString.max(20).optional().nullable(),
+    semester: safeString.max(50).optional().nullable(),
     capacity: z.coerce.number().int().min(1).max(500).optional().nullable(),
+    room_id: safeString.max(50).optional().nullable(),
+    schedule_days: z.array(weekDayEnum).min(1).max(6).optional().nullable(),
+    start_time: z.string().regex(hhmmRegex, 'Invalid start time (HH:mm)').optional().nullable(),
+    end_time: z.string().regex(hhmmRegex, 'Invalid end time (HH:mm)').optional().nullable(),
     schedule_day: safeString.max(100).optional().nullable(),
     schedule_time: safeString.max(100).optional().nullable(),
     room: safeString.max(100).optional().nullable(),

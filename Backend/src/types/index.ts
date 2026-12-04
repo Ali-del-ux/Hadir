@@ -7,6 +7,16 @@ export interface User {
   teacher_code?: string | null;
   department?: string | null;
   academic_year?: string | null;
+  academic_status?: 'active' | 'suspended' | 'graduated' | 'withdrawn' | null;
+  academic_rank?: 'professor' | 'associate_prof' | 'assistant_prof' | 'lecturer' | 'ta' | null;
+  employment_type?: 'full_time' | 'part_time' | null;
+  admission_semester?: string | null;
+  study_track?: 'regular' | 'parallel' | 'scholarship_50' | 'scholarship_100' | null;
+  advisor_id?: string | null;
+  advisor_name?: string | null;
+  national_id?: string | null;
+  phone?: string | null;
+  must_change_password?: boolean;
   avatar?: string | null;
   is_frozen?: boolean;
   freeze_reason?: string | null;

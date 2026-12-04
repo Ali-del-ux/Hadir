@@ -6,9 +6,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/lib/api';
+import { ACADEMIC_STATUSES_CATALOG, getRankInfo } from '@/config/academicCatalog';
 
 export function ProfileView() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [openEdit, setOpenEdit] = useState(false);
   const [openPassword, setOpenPassword] = useState(false);
   const [formData, setFormData] = useState({ name: '', email: '' });
@@ -72,6 +73,7 @@ export function ProfileView() {
         currentPassword: passwordData.currentPassword,
         newPassword: passwordData.newPassword,
       });
+      await refreshUser();
 
       toast({ title: 'تم التغيير', description: 'تم تغيير كلمة المرور بنجاح' });
       setOpenPassword(false);
@@ -130,6 +132,33 @@ export function ProfileView() {
               {user?.department || 'كلية تقنية المعلومات'}
             </span>
           </div>
+
+          {user?.role === 'student' && (
+            <>
+              <div className="p-3.5 rounded-2xl bg-muted/30 border border-border/50">
+                <span className="text-[10px] text-muted-foreground block font-bold">السنة الدراسية وحالة القيد</span>
+                <span className="text-sm font-bold text-foreground">
+                  {user?.academic_year || 'غير محددة'} •{' '}
+                  {ACADEMIC_STATUSES_CATALOG.find((s) => s.id === user?.academic_status)?.label || 'منتظم'}
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-muted/30 border border-border/50">
+                <span className="text-[10px] text-muted-foreground block font-bold">المرشد الأكاديمي</span>
+                <span className="text-sm font-bold text-foreground">
+                  {user?.advisor_name || 'غير معين'}
+                </span>
+              </div>
+            </>
+          )}
+
+          {user?.role === 'teacher' && (
+            <div className="p-3.5 rounded-2xl bg-muted/30 border border-border/50 sm:col-span-2">
+              <span className="text-[10px] text-muted-foreground block font-bold">الدرجة العلمية</span>
+              <span className="text-sm font-bold text-foreground">
+                {getRankInfo(user?.academic_rank)?.label || 'عضو هيئة تدريس'}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Action Buttons */}

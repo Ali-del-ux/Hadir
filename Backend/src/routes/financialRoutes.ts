@@ -83,7 +83,7 @@ async function recordStudentPayment(
 
   const cur = finRows[0];
   const currentPaid = Number(cur.paid_amount || 0);
-  const total = Number(cur.total_tuition || 3500);
+  const total = cur.total_tuition !== null && cur.total_tuition !== undefined ? Number(cur.total_tuition) : 3500;
   const currentRemaining = Math.max(0, Number((total - currentPaid).toFixed(2)));
 
   if (currentRemaining <= 0) {
@@ -168,7 +168,7 @@ router.get('/my-status', authenticate, async (req: any, res) => {
     }
 
     const fin = rows[0];
-    const totalTuition = Number(fin.total_tuition || 3500);
+    const totalTuition = fin.total_tuition !== null && fin.total_tuition !== undefined ? Number(fin.total_tuition) : 3500;
     const paidAmount = Number(fin.paid_amount || 0);
     const [trans] = await pool.execute<any[]>(
       `SELECT * FROM financial_transactions WHERE student_id = ? ORDER BY created_at DESC, id DESC`,
@@ -344,7 +344,9 @@ router.get('/:studentId/transactions', async (req, res) => {
       `SELECT total_tuition FROM student_financials WHERE student_id = ?`,
       [studentId]
     );
-    const totalTuition = finRows.length > 0 ? Number(finRows[0].total_tuition || 3500) : 3500;
+    const totalTuition = finRows.length > 0 && finRows[0].total_tuition !== null && finRows[0].total_tuition !== undefined
+      ? Number(finRows[0].total_tuition)
+      : 3500;
     const [trans] = await pool.execute<any[]>(
       `SELECT * FROM financial_transactions WHERE student_id = ? ORDER BY created_at DESC, id DESC`,
       [studentId]

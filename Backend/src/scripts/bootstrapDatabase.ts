@@ -3,6 +3,7 @@ import * as path from 'path';
 import mysql from 'mysql2/promise';
 import { env } from '../config/env';
 import { runSeed } from './seedDatabase';
+import { migratePhase4Academic } from './migrate_phase4_academic';
 
 const MAX_RETRIES = 6;
 const RETRY_DELAY_MS = 2500;
@@ -171,6 +172,7 @@ export async function ensureDatabaseInitialized(): Promise<void> {
       console.log('[DB] Schema already initialized.');
     }
 
+    await migratePhase4Academic(conn);
     await normalizeDatabaseCollations(conn);
     await syncFinancialLedgerReceipts(conn);
   } finally {

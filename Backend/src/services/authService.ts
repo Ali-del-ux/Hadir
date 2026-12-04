@@ -56,8 +56,10 @@ export const hashToken = (token: string): string => {
 export const findUserByIdentifier = async (identifier: string): Promise<UserWithPassword | null> => {
   const [rows] = await pool.execute<any[]>(
     `SELECT id, name, email, password_hash, role,
-            student_id, teacher_code, department, academic_year, avatar, is_active,
-            is_frozen, freeze_reason, two_factor_enabled, two_factor_secret, token_version
+            student_id, teacher_code, department, academic_year,
+            academic_status, academic_rank, employment_type, admission_semester,
+            study_track, advisor_id, national_id, phone, must_change_password,
+            avatar, is_active, is_frozen, freeze_reason, two_factor_enabled, two_factor_secret, token_version
      FROM users
      WHERE (
        email        = ? OR
@@ -72,22 +74,31 @@ export const findUserByIdentifier = async (identifier: string): Promise<UserWith
   if (!rows.length) return null;
   const u = rows[0];
   return {
-    id:                 u.id,
-    name:               u.name,
-    email:              u.email,
-    password_hash:      u.password_hash,
-    role:               u.role,
-    student_id:         u.student_id,
-    teacher_code:       u.teacher_code,
-    department:         u.department,
-    academic_year:      u.academic_year || null,
-    avatar:             u.avatar,
-    is_active:          Boolean(u.is_active),
-    is_frozen:          Boolean(u.is_frozen),
-    freeze_reason:      u.freeze_reason || null,
-    two_factor_enabled: Boolean(u.two_factor_enabled),
-    two_factor_secret:  u.two_factor_secret || null,
-    token_version:      u.token_version || 1,
+    id:                   u.id,
+    name:                 u.name,
+    email:                u.email,
+    password_hash:        u.password_hash,
+    role:                 u.role,
+    student_id:           u.student_id,
+    teacher_code:         u.teacher_code,
+    department:           u.department,
+    academic_year:        u.academic_year || null,
+    academic_status:      u.academic_status || 'active',
+    academic_rank:        u.academic_rank || null,
+    employment_type:      u.employment_type || null,
+    admission_semester:   u.admission_semester || null,
+    study_track:          u.study_track || 'regular',
+    advisor_id:           u.advisor_id || null,
+    national_id:          u.national_id || null,
+    phone:                u.phone || null,
+    must_change_password: Boolean(u.must_change_password),
+    avatar:               u.avatar,
+    is_active:            Boolean(u.is_active),
+    is_frozen:            Boolean(u.is_frozen),
+    freeze_reason:        u.freeze_reason || null,
+    two_factor_enabled:   Boolean(u.two_factor_enabled),
+    two_factor_secret:    u.two_factor_secret || null,
+    token_version:        u.token_version || 1,
   };
 };
 
@@ -105,18 +116,27 @@ export const findAdminByUsername = async (identifier: string): Promise<any | nul
 
 async function issueUserSessionTokens(userRow: UserWithPassword): Promise<LoginResponse> {
   const user: User = {
-    id:                 userRow.id,
-    name:               userRow.name,
-    email:              userRow.email,
-    role:               userRow.role,
-    student_id:         userRow.student_id ?? null,
-    teacher_code:       userRow.teacher_code ?? null,
-    department:         userRow.department ?? null,
-    academic_year:      userRow.academic_year ?? null,
-    avatar:             userRow.avatar ?? null,
-    is_frozen:          Boolean(userRow.is_frozen),
-    freeze_reason:      userRow.freeze_reason ?? null,
-    two_factor_enabled: Boolean(userRow.two_factor_enabled),
+    id:                   userRow.id,
+    name:                 userRow.name,
+    email:                userRow.email,
+    role:                 userRow.role,
+    student_id:           userRow.student_id ?? null,
+    teacher_code:         userRow.teacher_code ?? null,
+    department:           userRow.department ?? null,
+    academic_year:        userRow.academic_year ?? null,
+    academic_status:      userRow.academic_status ?? 'active',
+    academic_rank:        userRow.academic_rank ?? null,
+    employment_type:      userRow.employment_type ?? null,
+    admission_semester:   userRow.admission_semester ?? null,
+    study_track:          userRow.study_track ?? 'regular',
+    advisor_id:           userRow.advisor_id ?? null,
+    national_id:          userRow.national_id ?? null,
+    phone:                userRow.phone ?? null,
+    must_change_password: Boolean(userRow.must_change_password),
+    avatar:               userRow.avatar ?? null,
+    is_frozen:            Boolean(userRow.is_frozen),
+    freeze_reason:        userRow.freeze_reason ?? null,
+    two_factor_enabled:   Boolean(userRow.two_factor_enabled),
   };
 
   const token = generateToken({
@@ -285,25 +305,37 @@ export const getCurrentUser = async (userId: string): Promise<User | null> => {
   }
 
   const [rows] = await pool.execute<any[]>(
-    `SELECT id, name, email, role, student_id, teacher_code, department, academic_year, avatar, is_frozen, freeze_reason, two_factor_enabled
+    `SELECT id, name, email, role, student_id, teacher_code, department, academic_year,
+            academic_status, academic_rank, employment_type, admission_semester,
+            study_track, advisor_id, national_id, phone, must_change_password,
+            avatar, is_frozen, freeze_reason, two_factor_enabled
      FROM users WHERE id = ? AND deleted_at IS NULL AND is_active = 1`,
     [userId]
   );
   if (!rows.length) return null;
   const u = rows[0];
   return {
-    id:                 u.id,
-    name:               u.name,
-    email:              u.email,
-    role:               u.role,
-    student_id:         u.student_id ?? null,
-    teacher_code:       u.teacher_code ?? null,
-    department:         u.department ?? null,
-    academic_year:      u.academic_year ?? null,
-    avatar:             u.avatar ?? null,
-    is_frozen:          Boolean(u.is_frozen),
-    freeze_reason:      u.freeze_reason ?? null,
-    two_factor_enabled: Boolean(u.two_factor_enabled),
+    id:                   u.id,
+    name:                 u.name,
+    email:                u.email,
+    role:                 u.role,
+    student_id:           u.student_id ?? null,
+    teacher_code:         u.teacher_code ?? null,
+    department:           u.department ?? null,
+    academic_year:        u.academic_year ?? null,
+    academic_status:      u.academic_status ?? 'active',
+    academic_rank:        u.academic_rank ?? null,
+    employment_type:      u.employment_type ?? null,
+    admission_semester:   u.admission_semester ?? null,
+    study_track:          u.study_track ?? 'regular',
+    advisor_id:           u.advisor_id ?? null,
+    national_id:          u.national_id ?? null,
+    phone:                u.phone ?? null,
+    must_change_password: Boolean(u.must_change_password),
+    avatar:               u.avatar ?? null,
+    is_frozen:            Boolean(u.is_frozen),
+    freeze_reason:        u.freeze_reason ?? null,
+    two_factor_enabled:   Boolean(u.two_factor_enabled),
   };
 };
 
@@ -321,7 +353,7 @@ export const changePassword = async (userId: string, currentPw: string, newPw: s
     const [rows] = await pool.execute<any[]>('SELECT password_hash FROM users WHERE id=?', [userId]);
     if (!rows.length) throw new Error('User not found');
     if (!(await comparePassword(currentPw, rows[0].password_hash))) throw new Error('Incorrect current password');
-    await pool.execute('UPDATE users SET password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?', [await hashPassword(newPw), userId]);
+    await pool.execute('UPDATE users SET password_hash=?, must_change_password=FALSE, updated_at=CURRENT_TIMESTAMP WHERE id=?', [await hashPassword(newPw), userId]);
   }
 };
 

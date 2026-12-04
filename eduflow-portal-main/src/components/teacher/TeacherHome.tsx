@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Clock, QrCode, UploadCloud, FileText, BookOpen, ArrowLeft, Users, Award, ShieldCheck, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Clock, QrCode, UploadCloud, FileText, BookOpen, ArrowLeft, Users, Award, ShieldCheck, Sparkles, CheckCircle2, MapPin } from 'lucide-react';
+import { formatScheduleDaysLabel, formatScheduleTimeLabel, parseScheduleDays } from '@/config/academicCatalog';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, getTeacherCourses } from '@/lib/api';
@@ -242,6 +243,20 @@ export function TeacherHome({ onNavigate }: TeacherHomeProps) {
 
                   <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-muted border border-border/60 text-muted-foreground">
                     {course.credit_hours || 3} ساعات معتمدة
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground bg-muted/35 px-3 py-2 rounded-xl border border-border/40">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                    {formatScheduleDaysLabel(parseScheduleDays(course.schedule_days, course.schedule_day))} •{' '}
+                    {course.start_time && course.end_time
+                      ? formatScheduleTimeLabel(course.start_time, course.end_time)
+                      : course.schedule_time || '09:00 ص - 10:30 ص'}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-500" />
+                    {course.room || 'قاعة 101'}
                   </span>
                 </div>
 

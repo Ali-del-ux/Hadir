@@ -1,5 +1,12 @@
 import bcrypt from 'bcryptjs';
 import { pool } from '../config/database';
+import {
+  DEFAULT_SEMESTER,
+  findRoomOption,
+  normalizeDepartmentName,
+  parseCourseTimeRange,
+  parseScheduleDays,
+} from '../utils/academicCatalog';
 
 const DOMAIN = 'example.com';
 
@@ -121,7 +128,7 @@ const COURSES: RawCourse[] = [
   {
     id: 'C006', code: 'SEC-400', name: 'أمن سيبراني', teacherCode: 'T0001',
     description: 'حماية الأنظمة والشبكات', credit_hours: 3,
-    room: 'معمل الأمن السيبراني (301)', schedule_day: 'الثلاثاء - الخميس', schedule_time: '09:00 ص - 10:30 ص',
+    room: 'معمل الأمن السيبراني (301)', schedule_day: 'الثلاثاء - الخميس', schedule_time: '03:00 م - 04:30 م',
   },
   {
     id: 'C007', code: 'AI-ROB', name: 'أنظمة الروبوتات الذكية', teacherCode: 'T0005',
@@ -131,7 +138,7 @@ const COURSES: RawCourse[] = [
   {
     id: 'C008', code: 'SE-QA', name: 'اختبار البرمجيات وضمان الجودة', teacherCode: 'T0002',
     description: 'منهجيات اختبار البرمجيات وضمان الجودة', credit_hours: 3,
-    room: 'قاعة 104', schedule_day: 'الأربعاء', schedule_time: '01:00 م - 04:00 م',
+    room: 'قاعة 104', schedule_day: 'الأربعاء', schedule_time: '03:30 م - 05:30 م',
   },
 ];
 
@@ -170,21 +177,23 @@ async function seedTeachers() {
     const email = t.email || `${t.code}@${DOMAIN}`;
     const pw = 'password123';
     const pwHash = await hash(pw);
+    const rank = t.name.startsWith('د.') ? 'assistant_prof' : 'lecturer';
+    const dept = normalizeDepartmentName(t.subject) || t.subject;
 
     const [ex] = await pool.execute<any[]>(
       'SELECT id FROM users WHERE id=? OR email=?', [t.code, email]
     );
     if (ex.length) {
       await pool.execute(
-        `UPDATE users SET name=?, email=?, password_hash=?, teacher_code=?, department=?, is_active=1 WHERE id=?`,
-        [t.name, email, pwHash, t.code, t.subject, ex[0].id]
+        `UPDATE users SET name=?, email=?, password_hash=?, teacher_code=?, department=?, academic_rank=?, employment_type='full_time', is_active=1 WHERE id=?`,
+        [t.name, email, pwHash, t.code, dept, rank, ex[0].id]
       );
       log(`  🔄  updated teacher: ${email}`);
     } else {
       await pool.execute(
-        `INSERT INTO users (id, name, email, password_hash, role, teacher_code, department, is_active)
-         VALUES (?,?,?,?,?,?,?,1)`,
-        [t.code, t.name, email, pwHash, 'teacher', t.code, t.subject]
+        `INSERT INTO users (id, name, email, password_hash, role, teacher_code, department, academic_rank, employment_type, is_active)
+         VALUES (?,?,?,?,?,?,?,?, 'full_time', 1)`,
+        [t.code, t.name, email, pwHash, 'teacher', t.code, dept, rank]
       );
       log(`  ✅  teacher: ${email} | pass: ${pw}`);
     }
@@ -198,20 +207,21 @@ async function seedStudents() {
     const email = s.email || `${s.id}@${DOMAIN}`;
     const isFrozen = Boolean(s.is_frozen);
     const freezeReason = s.freeze_reason || null;
+    const normDept = normalizeDepartmentName(s.department) || s.department;
 
     const [ex] = await pool.execute<any[]>(
       'SELECT id FROM users WHERE id=? OR email=?', [s.id, email]
     );
     if (ex.length) {
       await pool.execute(
-        `UPDATE users SET name=?, email=?, password_hash=?, student_id=?, department=?, academic_year=?, is_active=1, is_frozen=?, freeze_reason=? WHERE id=?`,
-        [s.name, email, pwHash, s.id, s.department, s.academic_year || 'السنة الثالثة', isFrozen, freezeReason, ex[0].id]
+        `UPDATE users SET name=?, email=?, password_hash=?, student_id=?, department=?, academic_year=?, academic_status='active', admission_semester=?, study_track='regular', is_active=1, is_frozen=?, freeze_reason=? WHERE id=?`,
+        [s.name, email, pwHash, s.id, normDept, s.academic_year || 'السنة الثالثة', DEFAULT_SEMESTER, isFrozen, freezeReason, ex[0].id]
       );
     } else {
       await pool.execute(
-        `INSERT INTO users (id, name, email, password_hash, role, student_id, department, academic_year, is_active, is_frozen, freeze_reason)
-         VALUES (?,?,?,?,?,?,?,?,1,?,?)`,
-        [s.id, s.name, email, pwHash, 'student', s.id, s.department, s.academic_year || 'السنة الثالثة', isFrozen, freezeReason]
+        `INSERT INTO users (id, name, email, password_hash, role, student_id, department, academic_year, academic_status, admission_semester, study_track, is_active, is_frozen, freeze_reason)
+         VALUES (?,?,?,?,?,?,?,?, 'active', ?, 'regular', 1, ?, ?)`,
+        [s.id, s.name, email, pwHash, 'student', s.id, normDept, s.academic_year || 'السنة الثالثة', DEFAULT_SEMESTER, isFrozen, freezeReason]
       );
       log(`  ✅  student: ${email} (${s.id}) | pass: password123${isFrozen ? ' [FROZEN]' : ''}`);
     }
@@ -255,19 +265,51 @@ async function seedStudents() {
 async function seedCoursesAndGradeItems() {
   log('\n📚 Seeding courses & grade items…');
   for (const c of COURSES) {
+    const roomOpt = findRoomOption(null, c.room);
+    const days = parseScheduleDays(null, c.schedule_day);
+    const timeRange = parseCourseTimeRange(null, null, c.schedule_time);
     const [ex] = await pool.execute<any[]>(
       'SELECT id FROM courses WHERE id=? OR code=?', [c.id, c.code]
     );
     if (ex.length) {
       await pool.execute(
-        `UPDATE courses SET name=?, teacher_id=?, description=?, credit_hours=?, room=?, schedule_day=?, schedule_time=? WHERE id=?`,
-        [c.name, c.teacherCode, c.description ?? null, c.credit_hours, c.room, c.schedule_day, c.schedule_time, ex[0].id]
+        `UPDATE courses SET name=?, teacher_id=?, description=?, credit_hours=?, semester=?, room_id=?, room=?, schedule_days=?, start_time=?, end_time=?, schedule_day=?, schedule_time=? WHERE id=?`,
+        [
+          c.name,
+          c.teacherCode,
+          c.description ?? null,
+          c.credit_hours,
+          DEFAULT_SEMESTER,
+          roomOpt?.id || null,
+          roomOpt?.name || c.room,
+          JSON.stringify(days),
+          timeRange?.start || '09:00',
+          timeRange?.end || '10:30',
+          c.schedule_day,
+          c.schedule_time,
+          ex[0].id,
+        ]
       );
     } else {
       await pool.execute(
-        `INSERT INTO courses (id, code, name, teacher_id, description, credit_hours, room, schedule_day, schedule_time)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
-        [c.id, c.code, c.name, c.teacherCode, c.description ?? null, c.credit_hours, c.room, c.schedule_day, c.schedule_time]
+        `INSERT INTO courses (id, code, name, teacher_id, description, credit_hours, semester, room_id, room, schedule_days, start_time, end_time, schedule_day, schedule_time)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          c.id,
+          c.code,
+          c.name,
+          c.teacherCode,
+          c.description ?? null,
+          c.credit_hours,
+          DEFAULT_SEMESTER,
+          roomOpt?.id || null,
+          roomOpt?.name || c.room,
+          JSON.stringify(days),
+          timeRange?.start || '09:00',
+          timeRange?.end || '10:30',
+          c.schedule_day,
+          c.schedule_time,
+        ]
       );
       log(`  ✅  course: ${c.code} – ${c.name}`);
     }

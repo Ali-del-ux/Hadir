@@ -1,19 +1,23 @@
 import { pool } from '../config/database';
+import {
+  detectCourseScheduleConflicts,
+  detectStudentCourseConflict,
+} from '../utils/academicCatalog';
+import { ConflictError } from './courseService';
 
-// Assign teacher to course
+// Assign teacher to course (strictly checks teacher timetable conflicts)
 export const assignTeacher = async (courseId: string, teacherId: string) => {
   try {
-    // Check if course exists
-    const [course] = await pool.execute<any[]>(
-      `SELECT id FROM courses WHERE id = ? AND deleted_at IS NULL`,
+    const [courseRows] = await pool.execute<any[]>(
+      `SELECT id, code, name, semester, room_id, room, schedule_days, start_time, end_time, schedule_day, schedule_time
+       FROM courses WHERE id = ? AND deleted_at IS NULL`,
       [courseId]
     );
 
-    if (course.length === 0) {
+    if (courseRows.length === 0) {
       throw new Error('Course not found');
     }
 
-    // Check if teacher exists and is a teacher
     const [teacher] = await pool.execute<any[]>(
       `SELECT id, name FROM users 
        WHERE id = ? AND role = 'teacher' AND deleted_at IS NULL AND is_active = 1`,
@@ -24,7 +28,20 @@ export const assignTeacher = async (courseId: string, teacherId: string) => {
       throw new Error('Teacher not found or inactive');
     }
 
-    // Update course teacher
+    const [teacherCourses] = await pool.execute<any[]>(
+      `SELECT id, code, name, teacher_id, semester, room_id, room, schedule_days, start_time, end_time, schedule_day, schedule_time
+       FROM courses WHERE teacher_id = ? AND id != ? AND deleted_at IS NULL`,
+      [teacherId, courseId]
+    );
+
+    const conflicts = detectCourseScheduleConflicts(
+      { ...courseRows[0], teacher_id: teacherId },
+      teacherCourses
+    );
+    if (conflicts.length > 0) {
+      throw new ConflictError(conflicts[0].message, conflicts);
+    }
+
     await pool.execute(
       `UPDATE courses SET teacher_id = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
@@ -44,7 +61,7 @@ export const assignTeacher = async (courseId: string, teacherId: string) => {
   }
 };
 
-// Enroll student in course
+// Enroll student in course (strictly checks capacity + student schedule overlap)
 export const enrollStudent = async (courseId: string, studentId: string) => {
   const connection = await pool.getConnection();
   try {
@@ -52,7 +69,8 @@ export const enrollStudent = async (courseId: string, studentId: string) => {
 
     // 1. Check course exists and check capacity under lock
     const [courses] = await connection.execute<any[]>(
-      `SELECT c.id, c.capacity, 
+      `SELECT c.id, c.code, c.name, c.capacity, c.semester, c.room_id, c.room,
+              c.schedule_days, c.start_time, c.end_time, c.schedule_day, c.schedule_time,
               (SELECT COUNT(*) FROM enrollments WHERE course_id = c.id AND status = 'active') as enrolled_count
        FROM courses c 
        WHERE c.id = ? AND c.deleted_at IS NULL FOR UPDATE`,
@@ -63,8 +81,9 @@ export const enrollStudent = async (courseId: string, studentId: string) => {
       throw new Error('المقرر غير موجود');
     }
 
-    const capacity = courses[0].capacity;
-    const enrolledCount = parseInt(courses[0].enrolled_count) || 0;
+    const targetCourse = courses[0];
+    const capacity = targetCourse.capacity;
+    const enrolledCount = parseInt(targetCourse.enrolled_count, 10) || 0;
     if (capacity && enrolledCount >= capacity) {
       throw new Error('عذراً، هذا المقرر مكتمل السعة الاستيعابية');
     }
@@ -80,7 +99,29 @@ export const enrollStudent = async (courseId: string, studentId: string) => {
       throw new Error('الطالب غير موجود أو حسابه غير مفعل');
     }
 
-    // 3. Enroll or activate idempotently
+    // 3. Check if already enrolled (idempotent) or conflicts with another active course
+    const [alreadyEnrolled] = await connection.execute<any[]>(
+      `SELECT status FROM enrollments WHERE course_id = ? AND student_id = ?`,
+      [courseId, studentId]
+    );
+
+    if (alreadyEnrolled.length === 0 || alreadyEnrolled[0].status !== 'active') {
+      const [studentCourses] = await connection.execute<any[]>(
+        `SELECT c.id, c.code, c.name, c.semester, c.room_id, c.room,
+                c.schedule_days, c.start_time, c.end_time, c.schedule_day, c.schedule_time
+         FROM enrollments e
+         JOIN courses c ON e.course_id = c.id
+         WHERE e.student_id = ? AND e.status = 'active' AND c.deleted_at IS NULL AND c.id != ?`,
+        [studentId, courseId]
+      );
+
+      const studentConflict = detectStudentCourseConflict(targetCourse, studentCourses);
+      if (studentConflict) {
+        throw new ConflictError(studentConflict.message, [studentConflict]);
+      }
+    }
+
+    // 4. Enroll or activate idempotently
     await connection.execute(
       `INSERT INTO enrollments (course_id, student_id, status)
        VALUES (?, ?, 'active')
@@ -154,7 +195,6 @@ export const getCourseEnrollments = async (courseId: string) => {
 // Bulk enroll students
 export const bulkEnrollStudents = async (courseId: string, studentIds: string[]) => {
   try {
-    // Check if course exists
     const [course] = await pool.execute<any[]>(
       `SELECT id FROM courses WHERE id = ? AND deleted_at IS NULL`,
       [courseId]

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, getStudentCourses } from '@/lib/api';
 import { Course } from '@/types';
+import { formatTeacherDisplayName } from '@/config/academicCatalog';
 
 interface StudentHomeProps {
   onNavigate: (tab: string, data?: unknown) => void;
@@ -107,7 +108,9 @@ export function StudentHome({ onNavigate }: StudentHomeProps) {
               أهلاً بك، {user?.name} 👋
             </h2>
             <p className="text-white/80 text-xs sm:text-sm font-medium">
-              الرقم الجامعي: <span className="font-mono font-bold text-white">{user?.student_id || '2026001'}</span> • مرحباً بك في بوابتك الأكاديمية الذكية
+              الرقم الجامعي: <span className="font-mono font-bold text-white">{user?.student_id || '2026001'}</span>
+              {user?.department ? ` • ${user.department}` : ''}
+              {user?.academic_year ? ` • ${user.academic_year}` : ''}
             </p>
           </div>
 
@@ -317,7 +320,7 @@ export function StudentHome({ onNavigate }: StudentHomeProps) {
                 <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/40">
                   <span className="flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                    المحاضر: {course.teacher_name?.startsWith('د.') ? course.teacher_name : `د. ${course.teacher_name || 'أستاذ المقرر'}`}
+                    المحاضر: {formatTeacherDisplayName(course.teacher_name, course.teacher_rank)}
                   </span>
                   <span className="text-primary font-semibold flex items-center gap-1 group-hover:-translate-x-1 transition-transform">
                     تفاصيل المادة

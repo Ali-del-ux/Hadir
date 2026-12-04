@@ -3,6 +3,22 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import QRCode from 'qrcode';
+import {
+  DEFAULT_SEMESTER,
+  DEPARTMENTS_CATALOG,
+  ROOMS_CATALOG,
+  WEEK_DAYS_CATALOG,
+  detectCourseScheduleConflicts,
+  detectStudentCourseConflict,
+  findDepartmentOption,
+  findRoomOption,
+  formatScheduleDaysLabel,
+  formatScheduleTimeLabel,
+  generateNextTeacherCode,
+  normalizeDepartmentName,
+  parseCourseTimeRange,
+  parseScheduleDays,
+} from './src/config/academicCatalog';
 
 // ============================================================================
 // INTERFACES & AUTHORITATIVE IN-MEMORY STORES
@@ -63,6 +79,17 @@ interface MockUser {
   studentId?: string | null;
   teacher_code?: string | null;
   department?: string | null;
+  academic_year?: string | null;
+  academic_status?: 'active' | 'suspended' | 'graduated' | 'withdrawn' | null;
+  academic_rank?: 'professor' | 'associate_prof' | 'assistant_prof' | 'lecturer' | 'ta' | null;
+  employment_type?: 'full_time' | 'part_time' | null;
+  admission_semester?: string | null;
+  study_track?: 'regular' | 'parallel' | 'scholarship_50' | 'scholarship_100' | null;
+  advisor_id?: string | null;
+  advisor_name?: string | null;
+  national_id?: string | null;
+  phone?: string | null;
+  must_change_password?: boolean;
   avatar?: string | null;
   is_active: number;
   is_frozen: number;
@@ -261,92 +288,124 @@ let mockFinancialTransactions: Record<string, any[]> = {
 };
 
 let mockUsersList: MockUser[] = [
-  { id: 'usr-1', name: 'علي بن طاهر', email: 'student1@test.com', password: 'password123', role: 'student', student_id: '2340033', studentId: '2340033', department: 'أمن سيبراني', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-2', name: 'إبراهيم الزغيد', email: '2450191@student.edu', password: 'password123', role: 'student', student_id: '2450191', studentId: '2450191', department: 'ذكاء اصطناعي', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-3', name: 'أبو القاسم الكوربو', email: '2450154@student.edu', password: 'password123', role: 'student', student_id: '2450154', studentId: '2450154', department: 'أمن سيبراني', is_active: 1, is_frozen: 1, freeze_reason: 'تأخر في سداد الرسوم الدراسية للفصل الحالي', two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-4', name: 'أحمد الثني', email: '2340068@student.edu', password: 'password123', role: 'student', student_id: '2340068', studentId: '2340068', department: 'هندسة برمجيات', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-5', name: 'سارة محمود الشريف', email: 'sara@student.edu', password: 'password123', role: 'student', student_id: '2340088', studentId: '2340088', department: 'علم بيانات', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-6', name: 'محمد طارق الفيتوري', email: 'mtariq@student.edu', password: 'password123', role: 'student', student_id: '2340092', studentId: '2340092', department: 'أمن سيبراني', is_active: 1, is_frozen: 1, freeze_reason: 'إيقاف إداري لعدم تجديد القيد واستيفاء الرسوم', two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-7', name: 'فاطمة عمر الورفلي', email: 'fatima@student.edu', password: 'password123', role: 'student', student_id: '2340105', studentId: '2340105', department: 'علوم حاسوب', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-8', name: 'د. أحمد علي البشير', email: 'teacher@test.com', password: 'password123', role: 'teacher', teacher_code: 'T0001', department: 'أمن المعلومات والحاسوب', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-9', name: 'د. أسماء العصار', email: 'asmaa@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0002', department: 'هندسة برمجيات', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-10', name: 'د. محمد الجهاني', email: 'mohammedj@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0003', department: 'علوم حاسوب', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-11', name: 'د. حذيفة غولة', email: 'huthaifa@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0004', department: 'شبكات', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
-  { id: 'usr-12', name: 'د. آلاء الزواوي', email: 'alaa@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0005', department: 'علم بيانات', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-1', name: 'علي بن طاهر', email: 'student1@test.com', password: 'password123', role: 'student', student_id: '2340033', studentId: '2340033', department: 'الأمن السيبراني', academic_year: 'السنة الثالثة', academic_status: 'active', admission_semester: 'خريف 2026', study_track: 'regular', advisor_id: 'usr-8', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-2', name: 'إبراهيم الزغيد', email: '2450191@student.edu', password: 'password123', role: 'student', student_id: '2450191', studentId: '2450191', department: 'الذكاء الاصطناعي', academic_year: 'السنة الثانية', academic_status: 'active', admission_semester: 'خريف 2026', study_track: 'regular', advisor_id: 'usr-12', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-3', name: 'أبو القاسم الكوربو', email: '2450154@student.edu', password: 'password123', role: 'student', student_id: '2450154', studentId: '2450154', department: 'الأمن السيبراني', academic_year: 'السنة الثانية', academic_status: 'active', admission_semester: 'خريف 2026', study_track: 'regular', advisor_id: 'usr-8', is_active: 1, is_frozen: 1, freeze_reason: 'تأخر في سداد الرسوم الدراسية للفصل الحالي', two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-4', name: 'أحمد الثني', email: '2340068@student.edu', password: 'password123', role: 'student', student_id: '2340068', studentId: '2340068', department: 'هندسة البرمجيات', academic_year: 'السنة الثالثة', academic_status: 'active', admission_semester: 'خريف 2026', study_track: 'regular', advisor_id: 'usr-9', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-5', name: 'سارة محمود الشريف', email: 'sara@student.edu', password: 'password123', role: 'student', student_id: '2340088', studentId: '2340088', department: 'علم البيانات', academic_year: 'السنة الثالثة', academic_status: 'active', admission_semester: 'خريف 2026', study_track: 'regular', advisor_id: 'usr-12', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-6', name: 'محمد طارق الفيتوري', email: 'mtariq@student.edu', password: 'password123', role: 'student', student_id: '2340092', studentId: '2340092', department: 'الأمن السيبراني', academic_year: 'السنة الثالثة', academic_status: 'active', admission_semester: 'خريف 2026', study_track: 'regular', advisor_id: 'usr-8', is_active: 1, is_frozen: 1, freeze_reason: 'إيقاف إداري لعدم تجديد القيد واستيفاء الرسوم', two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-7', name: 'فاطمة عمر الورفلي', email: 'fatima@student.edu', password: 'password123', role: 'student', student_id: '2340105', studentId: '2340105', department: 'علوم الحاسوب', academic_year: 'السنة الثالثة', academic_status: 'active', admission_semester: 'خريف 2026', study_track: 'regular', advisor_id: 'usr-10', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-8', name: 'د. أحمد علي البشير', email: 'teacher@test.com', password: 'password123', role: 'teacher', teacher_code: 'T0001', department: 'الأمن السيبراني', academic_rank: 'associate_prof', employment_type: 'full_time', academic_status: 'active', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-9', name: 'د. أسماء العصار', email: 'asmaa@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0002', department: 'هندسة البرمجيات', academic_rank: 'assistant_prof', employment_type: 'full_time', academic_status: 'active', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-10', name: 'د. محمد الجهاني', email: 'mohammedj@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0003', department: 'علوم الحاسوب', academic_rank: 'assistant_prof', employment_type: 'full_time', academic_status: 'active', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-11', name: 'د. حذيفة غولة', email: 'huthaifa@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0004', department: 'الشبكات والاتصالات', academic_rank: 'assistant_prof', employment_type: 'full_time', academic_status: 'active', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
+  { id: 'usr-12', name: 'د. آلاء الزواوي', email: 'alaa@university.edu', password: 'password123', role: 'teacher', teacher_code: 'T0005', department: 'علم البيانات', academic_rank: 'lecturer', employment_type: 'full_time', academic_status: 'active', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
   { id: 'usr-13', name: 'مدير النظام الأكاديمي', email: 'admin@hadir.edu', password: 'admin123', role: 'admin', department: 'عمادة القبول والتسجيل', is_active: 1, is_frozen: 0, freeze_reason: null, two_factor_enabled: false, two_factor_secret: null, token_version: 1 },
 ];
 
-let mockCoursesList = [
+let mockCoursesList: any[] = [
   {
     id: 'crs-1',
     code: 'SEC-401',
     name: 'أمن الشبكات والتشفير المتقدم',
+    department: 'الأمن السيبراني',
+    semester: 'خريف 2026',
+    capacity: 60,
     teacher_id: 'usr-8',
     teacherId: 'usr-8',
     teacher_name: 'د. أحمد علي البشير',
     teacherName: 'د. أحمد علي البشير',
-    teacher_department: 'أمن سيبراني',
+    teacher_department: 'الأمن السيبراني',
+    teacher_rank: 'associate_prof',
     credit_hours: 3,
     creditHours: 3,
     students_count: 5,
     lectures_count: 2,
-    schedule_day: 'الأحد - الثلاثاء',
-    schedule_time: '10:00 - 11:30 صباحاً',
+    room_id: 'R-101',
     room: 'قاعة إدوارد سنودن - مدرج 101',
+    schedule_days: ['sun', 'tue'],
+    schedule_day: 'الأحد - الثلاثاء',
+    start_time: '10:00',
+    end_time: '11:30',
+    schedule_time: '10:00 ص - 11:30 ص',
     description: 'دراسة المعايير المتقدمة للأمن السيبراني، خوارزميات التشفير وفحص الاختراق الأخلاقي.',
   },
   {
     id: 'crs-2',
     code: 'CS-302',
     name: 'معمارية الحاسوب والأنظمة الموزعة',
+    department: 'علوم الحاسوب',
+    semester: 'خريف 2026',
+    capacity: 35,
     teacher_id: 'usr-10',
     teacherId: 'usr-10',
     teacher_name: 'د. محمد الجهاني',
     teacherName: 'د. محمد الجهاني',
-    teacher_department: 'علوم حاسوب',
+    teacher_department: 'علوم الحاسوب',
+    teacher_rank: 'assistant_prof',
     credit_hours: 3,
     creditHours: 3,
     students_count: 2,
     lectures_count: 1,
-    schedule_day: 'الإثنين - الأربعاء',
-    schedule_time: '12:00 - 01:30 ظهراً',
+    room_id: 'R-LAB2',
     room: 'مختبر المعالجات الدقيقة - معمل 2',
+    schedule_days: ['mon', 'wed'],
+    schedule_day: 'الاثنين - الأربعاء',
+    start_time: '11:30',
+    end_time: '13:00',
+    schedule_time: '11:30 ص - 01:00 م',
     description: 'تحليل بنية المعالجات، الذاكرة المخبأة، وخطوط المعالجة الفائقة.',
   },
   {
     id: 'crs-3',
     code: 'SE-305',
     name: 'تصميم وهندسة البرمجيات الآمنة',
+    department: 'هندسة البرمجيات',
+    semester: 'خريف 2026',
+    capacity: 50,
     teacher_id: 'usr-8',
     teacherId: 'usr-8',
     teacher_name: 'د. أحمد علي البشير',
     teacherName: 'د. أحمد علي البشير',
-    teacher_department: 'هندسة برمجيات',
+    teacher_department: 'الأمن السيبراني',
+    teacher_rank: 'associate_prof',
     credit_hours: 3,
     creditHours: 3,
     students_count: 3,
     lectures_count: 1,
-    schedule_day: 'الخميس',
-    schedule_time: '09:00 - 12:00 ظهراً',
+    room_id: 'R-204',
     room: 'قاعة الخوارزمي - مبنى التقنية',
+    schedule_days: ['thu'],
+    schedule_day: 'الخميس',
+    start_time: '09:00',
+    end_time: '12:00',
+    schedule_time: '09:00 ص - 12:00 م',
     description: 'أنماط التصميم المعماري، مراجعة الشيفرات البرمجية، وتطبيق ممارسات DevSecOps.',
   },
   {
     id: 'crs-4',
     code: 'AI-301',
     name: 'علم البيانات وتعلم الآلة التطبيقي',
+    department: 'الذكاء الاصطناعي',
+    semester: 'خريف 2026',
+    capacity: 35,
     teacher_id: 'usr-12',
     teacherId: 'usr-12',
     teacher_name: 'د. آلاء الزواوي',
     teacherName: 'د. آلاء الزواوي',
-    teacher_department: 'ذكاء اصطناعي',
+    teacher_department: 'علم البيانات',
+    teacher_rank: 'lecturer',
     credit_hours: 3,
     creditHours: 3,
     students_count: 2,
     lectures_count: 1,
-    schedule_day: 'الأحد - الثلاثاء',
-    schedule_time: '01:30 - 03:00 مساءً',
+    room_id: 'R-LAB4',
     room: 'مختبر الذكاء الاصطناعي - قاعة 4',
+    schedule_days: ['sun', 'tue'],
+    schedule_day: 'الأحد - الثلاثاء',
+    start_time: '13:00',
+    end_time: '14:30',
+    schedule_time: '01:00 م - 02:30 م',
     description: 'بناء النماذج الذكية التنبؤية باستخدام مكتبات Scikit-Learn و PyTorch.',
   },
 ];
@@ -768,6 +827,49 @@ function syncCourseStudentCounts(): void {
   }
 }
 
+function normalizeAllMockEntities(): void {
+  for (const u of mockUsersList) {
+    if (u.role !== 'admin') {
+      u.department = normalizeDepartmentName(u.department) || u.department || null;
+    }
+    if (u.role === 'student') {
+      u.academic_year = u.academic_year || 'السنة الثالثة';
+      u.academic_status = u.academic_status || 'active';
+      u.admission_semester = u.admission_semester || DEFAULT_SEMESTER;
+      u.study_track = u.study_track || 'regular';
+    } else if (u.role === 'teacher') {
+      u.academic_rank = u.academic_rank || 'assistant_prof';
+      u.employment_type = u.employment_type || 'full_time';
+      u.academic_status = u.academic_status || 'active';
+    }
+  }
+
+  for (const c of mockCoursesList) {
+    const days = parseScheduleDays(c.schedule_days, c.schedule_day);
+    const normalizedDays = days.length > 0 ? days : (['sun', 'tue'] as const);
+    const timeRange = parseCourseTimeRange(c.start_time, c.end_time, c.schedule_time);
+    const roomOpt = findRoomOption(c.room_id, c.room);
+    const teacher = c.teacher_id ? mockUsersList.find((u) => u.id === c.teacher_id) : null;
+
+    c.semester = c.semester || DEFAULT_SEMESTER;
+    c.capacity = Number(c.capacity || roomOpt?.capacity || 50);
+    c.department = normalizeDepartmentName(c.department || c.teacher_department) || 'علوم الحاسوب';
+    c.room_id = c.room_id || roomOpt?.id || null;
+    c.room = roomOpt?.name || c.room || 'قاعة 101';
+    c.schedule_days = [...normalizedDays];
+    c.schedule_day = formatScheduleDaysLabel([...normalizedDays]);
+    c.start_time = c.start_time || timeRange?.start || '09:00';
+    c.end_time = c.end_time || timeRange?.end || '10:30';
+    c.schedule_time = formatScheduleTimeLabel(c.start_time, c.end_time);
+    if (teacher) {
+      c.teacher_name = teacher.name;
+      c.teacherName = teacher.name;
+      c.teacher_rank = teacher.academic_rank || null;
+      c.teacher_department = teacher.department || c.teacher_department;
+    }
+  }
+}
+
 function saveSnapshot(): void {
   try {
     syncCourseStudentCounts();
@@ -816,6 +918,7 @@ function loadSnapshot(): void {
   } catch (err) {
     console.error('[Hadir State Snapshot] Load error:', err);
   } finally {
+    normalizeAllMockEntities();
     syncCourseStudentCounts();
   }
 }
@@ -1141,6 +1244,7 @@ function calculateStudentGPA(studentId: string) {
 }
 
 function sanitizeUser(u: MockUser) {
+  const advisor = u.advisor_id ? mockUsersList.find((x) => x.id === u.advisor_id) : null;
   return {
     id: u.id,
     name: u.name,
@@ -1150,11 +1254,203 @@ function sanitizeUser(u: MockUser) {
     studentId: u.student_id || null,
     teacher_code: u.teacher_code || null,
     department: u.department || null,
+    academic_year: u.academic_year || null,
+    academic_status: u.academic_status || 'active',
+    academic_rank: u.academic_rank || null,
+    employment_type: u.employment_type || null,
+    admission_semester: u.admission_semester || null,
+    study_track: u.study_track || 'regular',
+    advisor_id: u.advisor_id || null,
+    advisor_name: advisor?.name || u.advisor_name || null,
+    national_id: u.national_id || null,
+    phone: u.phone || null,
+    must_change_password: Boolean(u.must_change_password),
     avatar: u.avatar || null,
     is_active: u.is_active,
     is_frozen: Boolean(u.is_frozen),
     freeze_reason: u.freeze_reason || null,
     two_factor_enabled: Boolean(u.two_factor_enabled),
+  };
+}
+
+function createMockUserRecord(payload: any): { user?: MockUser; error?: string } {
+  const name = String(payload.name || '').trim();
+  const email = String(payload.email || '').trim();
+  const role = (payload.role === 'teacher' ? 'teacher' : 'student') as 'teacher' | 'student';
+  const password = String(payload.password || '').trim();
+  const studentNumberRaw = payload.student_id || payload.studentId;
+  const studentNumber = role === 'student' && studentNumberRaw ? String(studentNumberRaw).trim() : null;
+  const teacherCodeInput = role === 'teacher' && payload.teacher_code ? String(payload.teacher_code).trim() : null;
+  const nationalId = payload.national_id ? String(payload.national_id).trim() : null;
+
+  if (!name || !email) {
+    return { error: 'الاسم والبريد الإلكتروني حقول مطلوبة' };
+  }
+  if (!password || password.length < 6) {
+    return { error: 'كلمة المرور مطلوبة (6 أحرف على الأقل)' };
+  }
+  if (role === 'student' && !studentNumber) {
+    return { error: 'الرقم الجامعي مطلوب للطلاب' };
+  }
+  if (mockUsersList.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+    return { error: 'البريد الإلكتروني مسجل مسبقاً' };
+  }
+  if (studentNumber && mockUsersList.some((u) => u.student_id === studentNumber)) {
+    return { error: 'الرقم الجامعي مسجل مسبقاً لطالب آخر' };
+  }
+  if (teacherCodeInput && mockUsersList.some((u) => u.teacher_code === teacherCodeInput)) {
+    return { error: 'كود المحاضر مسجل مسبقاً لمحاضر آخر' };
+  }
+  if (nationalId && mockUsersList.some((u) => u.national_id === nationalId)) {
+    return { error: 'الرقم الوطني مسجل مسبقاً لمستخدم آخر' };
+  }
+
+  const department = normalizeDepartmentName(payload.department) || 'علوم الحاسوب';
+  const teacherCode =
+    role === 'teacher'
+      ? teacherCodeInput || generateNextTeacherCode(mockUsersList.filter((u) => u.role === 'teacher').map((u) => u.teacher_code))
+      : null;
+
+  const newUser: MockUser = {
+    id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    name,
+    email,
+    password,
+    role,
+    student_id: studentNumber,
+    studentId: studentNumber,
+    teacher_code: teacherCode,
+    department,
+    academic_year: role === 'student' ? payload.academic_year || 'السنة الأولى' : null,
+    academic_status: payload.academic_status || 'active',
+    academic_rank: role === 'teacher' ? payload.academic_rank || 'assistant_prof' : null,
+    employment_type: role === 'teacher' ? payload.employment_type || 'full_time' : null,
+    admission_semester: role === 'student' ? payload.admission_semester || DEFAULT_SEMESTER : null,
+    study_track: role === 'student' ? payload.study_track || 'regular' : 'regular',
+    advisor_id: role === 'student' ? payload.advisor_id || null : null,
+    national_id: nationalId,
+    phone: payload.phone ? String(payload.phone).trim() : null,
+    must_change_password: Boolean(payload.must_change_password),
+    is_active: 1,
+    is_frozen: 0,
+    freeze_reason: null,
+    two_factor_enabled: false,
+    two_factor_secret: null,
+    token_version: 1,
+  };
+  mockUsersList.unshift(newUser);
+
+  if (role === 'student') {
+    const deptDefault = findDepartmentOption(department)?.defaultTuition ?? 3500;
+    const discountVal =
+      payload.discount !== undefined && payload.discount !== null ? Math.max(0, Number(payload.discount)) : 0;
+    const totalTuition =
+      payload.total_tuition !== undefined && payload.total_tuition !== null
+        ? Math.max(0, Number(payload.total_tuition))
+        : Math.max(0, deptDefault - discountVal);
+
+    mockFinancialStudents.push({
+      id: mockFinancialStudents.length + 1,
+      student_id: newUser.id,
+      student_name: newUser.name,
+      student_number: newUser.student_id || '',
+      student_email: newUser.email,
+      total_tuition: totalTuition,
+      paid_amount: 0.0,
+      remaining_amount: totalTuition,
+      discount: discountVal,
+      status: totalTuition <= 0 ? 'paid' : 'unpaid',
+      is_frozen: false,
+      freeze_reason: null,
+      last_payment_date: null,
+    });
+  }
+
+  return { user: newUser };
+}
+
+function resolveMockCourseSchedule(input: any, existing?: any): { resolved?: any; error?: string; status?: number; conflicts?: any[] } {
+  const base = existing || {};
+  const semester = input.semester !== undefined ? input.semester || DEFAULT_SEMESTER : base.semester || DEFAULT_SEMESTER;
+  const capacity =
+    input.capacity !== undefined && input.capacity !== null
+      ? Number(input.capacity)
+      : Number(base.capacity || 50);
+
+  const roomOpt = findRoomOption(
+    input.room_id !== undefined ? input.room_id : base.room_id,
+    input.room !== undefined ? input.room : base.room
+  );
+  const roomId = roomOpt?.id || (input.room_id !== undefined ? input.room_id : base.room_id) || null;
+  const roomName =
+    input.room_id && roomOpt
+      ? roomOpt.name
+      : (input.room !== undefined ? String(input.room).trim() : base.room) || roomOpt?.name || 'قاعة 101';
+
+  if (roomOpt && capacity > roomOpt.capacity) {
+    return {
+      status: 400,
+      error: `السعة المطلوبة للمقرر (${capacity} مقعد) تتجاوز سعة القاعة «${roomOpt.name}» (${roomOpt.capacity} مقعد).`,
+    };
+  }
+
+  const parsedDays = parseScheduleDays(
+    input.schedule_days !== undefined ? input.schedule_days : base.schedule_days,
+    input.schedule_day !== undefined ? input.schedule_day : base.schedule_day
+  );
+  const scheduleDays = parsedDays.length > 0 ? parsedDays : (['sun', 'tue'] as const);
+  const scheduleDayLabel = formatScheduleDaysLabel([...scheduleDays]);
+
+  const rawStart = input.start_time !== undefined ? input.start_time : base.start_time;
+  const rawEnd = input.end_time !== undefined ? input.end_time : base.end_time;
+  const rawSchedTime = input.schedule_time !== undefined ? input.schedule_time : base.schedule_time;
+  const timeRange = parseCourseTimeRange(rawStart, rawEnd, rawSchedTime);
+  if (rawStart && rawEnd && !timeRange) {
+    return { status: 400, error: 'وقت انتهاء المحاضرة يجب أن يكون بعد وقت البداية.' };
+  }
+
+  const startTime = timeRange?.start || '09:00';
+  const endTime = timeRange?.end || '10:30';
+  const scheduleTimeLabel = formatScheduleTimeLabel(startTime, endTime);
+
+  const teacherId = input.teacher_id !== undefined ? input.teacher_id || '' : base.teacher_id || '';
+  const code = input.code ? String(input.code).trim().toUpperCase() : base.code;
+  const name = input.name ? String(input.name).trim() : base.name;
+
+  const conflicts = detectCourseScheduleConflicts(
+    {
+      id: existing?.id,
+      code,
+      name,
+      teacher_id: teacherId || null,
+      semester,
+      room_id: roomId,
+      room: roomName,
+      schedule_days: [...scheduleDays],
+      schedule_day: scheduleDayLabel,
+      start_time: startTime,
+      end_time: endTime,
+      schedule_time: scheduleTimeLabel,
+    },
+    mockCoursesList
+  );
+
+  if (conflicts.length > 0) {
+    return { status: 409, error: conflicts[0].message, conflicts };
+  }
+
+  return {
+    resolved: {
+      semester,
+      capacity,
+      room_id: roomId,
+      room: roomName,
+      schedule_days: [...scheduleDays],
+      schedule_day: scheduleDayLabel,
+      start_time: startTime,
+      end_time: endTime,
+      schedule_time: scheduleTimeLabel,
+    },
   };
 }
 
@@ -1484,6 +1780,7 @@ export function mockServerPlugin(): Plugin {
               return sendJson(400, { success: false, message: 'كلمة المرور الحالية غير صحيحة' });
             }
             authUser.password = newPassword;
+            authUser.must_change_password = false;
             saveSnapshot();
             return sendJson(200, { success: true, message: 'تم تغيير كلمة المرور بنجاح' });
           }
@@ -2316,8 +2613,23 @@ export function mockServerPlugin(): Plugin {
           }
 
           // ------------------------------------------------------------------
-          // 6. ADMIN STATS, USERS, COURSES, ENROLLMENTS
+          // 6. ADMIN STATS, CATALOG, USERS, COURSES, ENROLLMENTS
           // ------------------------------------------------------------------
+          if (apiPath === '/admin/catalog' && req.method === 'GET') {
+            if (authUser.role !== 'admin') {
+              return sendJson(403, { success: false, message: 'صلاحية الإدارة فقط' });
+            }
+            return sendJson(200, {
+              success: true,
+              data: {
+                departments: DEPARTMENTS_CATALOG,
+                rooms: ROOMS_CATALOG,
+                weekDays: WEEK_DAYS_CATALOG,
+                defaultSemester: DEFAULT_SEMESTER,
+              },
+            });
+          }
+
           if (apiPath === '/admin/stats' && req.method === 'GET') {
             if (authUser.role !== 'admin') {
               return sendJson(403, { success: false, message: 'صلاحية الإدارة فقط' });
@@ -2359,6 +2671,26 @@ export function mockServerPlugin(): Plugin {
             const userId = subPath.split('/')[0];
 
             if (req.method === 'POST') {
+              if (subPath === 'bulk') {
+                const items = Array.isArray(body.users) ? body.users : [];
+                if (items.length === 0) {
+                  return sendJson(400, { success: false, message: 'قائمة المستخدمين مطلوبة' });
+                }
+                const created: any[] = [];
+                const failed: Array<{ index: number; name: string; email: string; error: string }> = [];
+                items.forEach((item: any, idx: number) => {
+                  const res = createMockUserRecord(item);
+                  if (res.user) created.push(sanitizeUser(res.user));
+                  else failed.push({ index: idx + 1, name: item?.name || '', email: item?.email || '', error: res.error || 'بيانات غير صالحة' });
+                });
+                saveSnapshot();
+                return sendJson(201, {
+                  success: true,
+                  message: `تم استيراد ${created.length} مستخدم بنجاح`,
+                  data: { created, failed },
+                });
+              }
+
               if (subPath.endsWith('/password') && userId) {
                 const target = mockUsersList.find((u) => u.id === userId);
                 if (!target) return sendJson(404, { success: false, message: 'المستخدم غير موجود' });
@@ -2372,67 +2704,16 @@ export function mockServerPlugin(): Plugin {
                 return sendJson(200, { success: true, message: 'تم تغيير كلمة المرور بنجاح' });
               }
 
-              const name = String(body.name || '').trim();
-              const email = String(body.email || '').trim();
-              const role = (body.role === 'teacher' ? 'teacher' : 'student') as 'teacher' | 'student';
-              const password = String(body.password || '').trim();
-              const studentNumber = body.student_id || body.studentId;
-
-              if (!name || !email) {
-                return sendJson(400, { success: false, message: 'الاسم والبريد الإلكتروني حقول مطلوبة' });
-              }
-              if (!password || password.length < 6) {
-                return sendJson(400, { success: false, message: 'كلمة المرور مطلوبة (6 أحرف على الأقل)' });
-              }
-              if (role === 'student' && !studentNumber) {
-                return sendJson(400, { success: false, message: 'الرقم الجامعي مطلوب للطلاب' });
-              }
-              if (mockUsersList.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
-                return sendJson(400, { success: false, message: 'البريد الإلكتروني مسجل مسبقاً' });
-              }
-
-              const newUser: MockUser = {
-                id: `usr-${Date.now()}`,
-                name,
-                email,
-                password,
-                role,
-                student_id: role === 'student' ? String(studentNumber) : null,
-                studentId: role === 'student' ? String(studentNumber) : null,
-                teacher_code: role === 'teacher' ? body.teacher_code || `T${Math.floor(1000 + Math.random() * 9000)}` : null,
-                department: body.department || 'علوم الحاسوب',
-                is_active: 1,
-                is_frozen: 0,
-                freeze_reason: null,
-                two_factor_enabled: false,
-                two_factor_secret: null,
-                token_version: 1,
-              };
-              mockUsersList.unshift(newUser);
-
-              if (role === 'student') {
-                mockFinancialStudents.push({
-                  id: mockFinancialStudents.length + 1,
-                  student_id: newUser.id,
-                  student_name: newUser.name,
-                  student_number: newUser.student_id || '',
-                  student_email: newUser.email,
-                  total_tuition: 3500.0,
-                  paid_amount: 0.0,
-                  remaining_amount: 3500.0,
-                  discount: 0.0,
-                  status: 'unpaid',
-                  is_frozen: false,
-                  freeze_reason: null,
-                  last_payment_date: null,
-                });
+              const createdRes = createMockUserRecord(body);
+              if (!createdRes.user) {
+                return sendJson(400, { success: false, message: createdRes.error || 'فشل إنشاء المستخدم' });
               }
 
               saveSnapshot();
               return sendJson(201, {
                 success: true,
                 message: 'تم إنشاء المستخدم بنجاح',
-                data: sanitizeUser(newUser),
+                data: sanitizeUser(createdRes.user),
               });
             }
 
@@ -2442,15 +2723,57 @@ export function mockServerPlugin(): Plugin {
                 return sendJson(404, { success: false, message: 'المستخدم غير موجود' });
               }
               const target = mockUsersList[idx];
-              if (body.name !== undefined) target.name = String(body.name).trim();
-              if (body.email !== undefined) target.email = String(body.email).trim();
-              if (body.role !== undefined && (body.role === 'student' || body.role === 'teacher')) target.role = body.role;
-              if (body.department !== undefined) target.department = body.department;
-              if (body.student_id !== undefined || body.studentId !== undefined) {
-                const sid = body.student_id ?? body.studentId;
-                target.student_id = sid || null;
-                target.studentId = sid || null;
+
+              if (body.role && body.role !== target.role) {
+                const hasEnrollments = Object.values(mockEnrollmentsMap).some((list) =>
+                  list.some((e) => e.id === userId || e.student_id === userId)
+                );
+                const teachesCourses = mockCoursesList.some((c) => c.teacher_id === userId);
+                if (hasEnrollments || teachesCourses) {
+                  return sendJson(400, { success: false, message: 'لا يمكن تغيير صفة المستخدم لوجود مقررات أو تسجيلات مرتبطة به' });
+                }
               }
+
+              const nextEmail = body.email !== undefined ? String(body.email).trim() : target.email;
+              const nextSid =
+                body.student_id !== undefined || body.studentId !== undefined
+                  ? (body.student_id ?? body.studentId)?.trim() || null
+                  : target.student_id;
+              const nextTeacherCode =
+                body.teacher_code !== undefined ? body.teacher_code?.trim() || null : target.teacher_code;
+              const nextNationalId =
+                body.national_id !== undefined ? body.national_id?.trim() || null : target.national_id;
+
+              if (mockUsersList.some((u) => u.id !== userId && u.email.toLowerCase() === nextEmail.toLowerCase())) {
+                return sendJson(400, { success: false, message: 'البريد الإلكتروني مسجل مسبقاً' });
+              }
+              if (nextSid && mockUsersList.some((u) => u.id !== userId && u.student_id === nextSid)) {
+                return sendJson(400, { success: false, message: 'الرقم الجامعي مسجل مسبقاً لطالب آخر' });
+              }
+              if (nextTeacherCode && mockUsersList.some((u) => u.id !== userId && u.teacher_code === nextTeacherCode)) {
+                return sendJson(400, { success: false, message: 'كود المحاضر مسجل مسبقاً لمحاضر آخر' });
+              }
+              if (nextNationalId && mockUsersList.some((u) => u.id !== userId && u.national_id === nextNationalId)) {
+                return sendJson(400, { success: false, message: 'الرقم الوطني مسجل مسبقاً لمستخدم آخر' });
+              }
+
+              if (body.name !== undefined) target.name = String(body.name).trim();
+              target.email = nextEmail;
+              if (body.role !== undefined && (body.role === 'student' || body.role === 'teacher')) target.role = body.role;
+              if (body.department !== undefined) target.department = normalizeDepartmentName(body.department) || body.department;
+              target.student_id = nextSid || null;
+              target.studentId = nextSid || null;
+              target.teacher_code = nextTeacherCode || null;
+              target.national_id = nextNationalId || null;
+              if (body.academic_year !== undefined) target.academic_year = body.academic_year || null;
+              if (body.academic_status !== undefined) target.academic_status = body.academic_status || 'active';
+              if (body.academic_rank !== undefined) target.academic_rank = body.academic_rank || null;
+              if (body.employment_type !== undefined) target.employment_type = body.employment_type || null;
+              if (body.admission_semester !== undefined) target.admission_semester = body.admission_semester || null;
+              if (body.study_track !== undefined) target.study_track = body.study_track || 'regular';
+              if (body.advisor_id !== undefined) target.advisor_id = body.advisor_id || null;
+              if (body.phone !== undefined) target.phone = body.phone ? String(body.phone).trim() : null;
+              if (body.must_change_password !== undefined) target.must_change_password = Boolean(body.must_change_password);
               if (body.is_active !== undefined) {
                 target.is_active = body.is_active ? 1 : 0;
               }
@@ -2460,6 +2783,7 @@ export function mockServerPlugin(): Plugin {
                 fin.student_email = target.email;
                 if (target.student_id) fin.student_number = target.student_id;
               }
+              normalizeAllMockEntities();
               saveSnapshot();
               return sendJson(200, {
                 success: true,
@@ -2523,11 +2847,23 @@ export function mockServerPlugin(): Plugin {
               const studentUser = mockUsersList.find(
                 (u) => (u.id === studentId || u.student_id === studentId) && u.role === 'student'
               );
-              if (!studentUser) {
-                return sendJson(404, { success: false, message: 'الطالب غير موجود' });
+              const targetCourse = mockCoursesList.find((c) => c.id === courseId);
+              if (!studentUser || !targetCourse) {
+                return sendJson(404, { success: false, message: 'الطالب أو المقرر غير موجود' });
               }
               if (!mockEnrollmentsMap[courseId]) mockEnrollmentsMap[courseId] = [];
               if (!mockEnrollmentsMap[courseId].some((e) => e.id === studentUser.id)) {
+                if (targetCourse.capacity && mockEnrollmentsMap[courseId].length >= targetCourse.capacity) {
+                  return sendJson(400, { success: false, message: 'عذراً، هذا المقرر مكتمل السعة الاستيعابية' });
+                }
+                const studentEnrolledCourses = mockCoursesList.filter(
+                  (c) => c.id !== courseId && isStudentEnrolled(c.id, studentUser.id)
+                );
+                const conflict = detectStudentCourseConflict(targetCourse, studentEnrolledCourses);
+                if (conflict) {
+                  return sendJson(409, { success: false, message: conflict.message, conflicts: [conflict] });
+                }
+
                 const today = new Date().toISOString().split('T')[0];
                 mockEnrollmentsMap[courseId].push({
                   id: studentUser.id,
@@ -2565,10 +2901,19 @@ export function mockServerPlugin(): Plugin {
               if (!course || !teacherUser) {
                 return sendJson(404, { success: false, message: 'المقرر أو المحاضر غير موجود' });
               }
+              const conflicts = detectCourseScheduleConflicts(
+                { ...course, teacher_id: teacherUser.id },
+                mockCoursesList
+              );
+              if (conflicts.some((cf) => cf.type === 'teacher')) {
+                const teacherConflict = conflicts.find((cf) => cf.type === 'teacher')!;
+                return sendJson(409, { success: false, message: teacherConflict.message, conflicts: [teacherConflict] });
+              }
               course.teacher_id = teacherUser.id;
               course.teacherId = teacherUser.id;
               course.teacher_name = teacherUser.name;
               course.teacherName = teacherUser.name;
+              course.teacher_rank = teacherUser.academic_rank || null;
               course.teacher_department = teacherUser.department || course.teacher_department;
               saveSnapshot();
               return sendJson(200, { success: true, message: 'تم تعيين المحاضر للمقرر بنجاح', data: course });
@@ -2578,26 +2923,39 @@ export function mockServerPlugin(): Plugin {
               if (!body.name || !body.code) {
                 return sendJson(400, { success: false, message: 'اسم المقرر ورمزه حقول مطلوبة' });
               }
+              const normalizedCode = String(body.code).trim().toUpperCase();
+              if (mockCoursesList.some((c) => c.code.toUpperCase() === normalizedCode)) {
+                return sendJson(400, { success: false, message: 'رمز المقرر مسجل مسبقاً' });
+              }
+              const schedRes = resolveMockCourseSchedule(body);
+              if (!schedRes.resolved) {
+                return sendJson(schedRes.status || 400, {
+                  success: false,
+                  message: schedRes.error || 'بيانات الجدول غير صالحة',
+                  conflicts: schedRes.conflicts,
+                });
+              }
+
               const teacherObj = body.teacher_id
                 ? mockUsersList.find((u) => u.id === body.teacher_id && u.role === 'teacher')
                 : null;
               const newId = `crs-${Date.now()}`;
               const newCourse = {
                 id: newId,
-                code: String(body.code).trim().toUpperCase(),
+                code: normalizedCode,
                 name: String(body.name).trim(),
+                department: normalizeDepartmentName(body.department) || teacherObj?.department || 'علوم الحاسوب',
                 teacher_id: teacherObj ? teacherObj.id : body.teacher_id || '',
                 teacherId: teacherObj ? teacherObj.id : body.teacher_id || '',
                 teacher_name: teacherObj ? teacherObj.name : body.teacher_name || 'غير معين',
                 teacherName: teacherObj ? teacherObj.name : body.teacher_name || 'غير معين',
                 teacher_department: teacherObj?.department || body.teacher_department || 'علوم الحاسوب',
+                teacher_rank: teacherObj?.academic_rank || null,
                 credit_hours: Number(body.credit_hours || 3),
                 creditHours: Number(body.credit_hours || 3),
                 students_count: 0,
                 lectures_count: 0,
-                schedule_day: body.schedule_day || 'الأحد - الثلاثاء',
-                schedule_time: body.schedule_time || '10:00 - 11:30',
-                room: body.room || 'قاعة المحاضرات المركزية',
+                ...schedRes.resolved,
                 description: body.description || '',
               };
               mockCoursesList.unshift(newCourse);
@@ -2613,21 +2971,37 @@ export function mockServerPlugin(): Plugin {
                 return sendJson(404, { success: false, message: 'المقرر غير موجود' });
               }
               const existing = mockCoursesList[idx];
-              const teacherId = body.teacher_id ?? existing.teacher_id;
+              const nextCode = body.code ? String(body.code).trim().toUpperCase() : existing.code;
+              if (mockCoursesList.some((c) => c.id !== courseId && c.code.toUpperCase() === nextCode)) {
+                return sendJson(400, { success: false, message: 'رمز المقرر مسجل مسبقاً' });
+              }
+              const schedRes = resolveMockCourseSchedule(body, existing);
+              if (!schedRes.resolved) {
+                return sendJson(schedRes.status || 400, {
+                  success: false,
+                  message: schedRes.error || 'بيانات الجدول غير صالحة',
+                  conflicts: schedRes.conflicts,
+                });
+              }
+
+              const teacherId = body.teacher_id !== undefined ? body.teacher_id || '' : existing.teacher_id;
               const teacherObj = teacherId ? mockUsersList.find((u) => u.id === teacherId && u.role === 'teacher') : null;
               mockCoursesList[idx] = {
                 ...existing,
-                code: body.code ? String(body.code).trim().toUpperCase() : existing.code,
+                code: nextCode,
                 name: body.name ? String(body.name).trim() : existing.name,
+                department:
+                  body.department !== undefined
+                    ? normalizeDepartmentName(body.department) || existing.department
+                    : existing.department,
                 teacher_id: teacherId,
                 teacherId: teacherId,
-                teacher_name: teacherObj ? teacherObj.name : body.teacher_name || existing.teacher_name,
-                teacherName: teacherObj ? teacherObj.name : body.teacher_name || existing.teacherName,
+                teacher_name: teacherObj ? teacherObj.name : body.teacher_name || (teacherId ? existing.teacher_name : 'غير معين'),
+                teacherName: teacherObj ? teacherObj.name : body.teacher_name || (teacherId ? existing.teacherName : 'غير معين'),
+                teacher_rank: teacherObj?.academic_rank || null,
                 credit_hours: Number(body.credit_hours ?? existing.credit_hours ?? 3),
                 creditHours: Number(body.credit_hours ?? existing.credit_hours ?? 3),
-                room: body.room ?? existing.room,
-                schedule_day: body.schedule_day ?? existing.schedule_day,
-                schedule_time: body.schedule_time ?? existing.schedule_time,
+                ...schedRes.resolved,
                 description: body.description ?? existing.description,
               };
               syncCourseStudentCounts();

@@ -105,6 +105,19 @@ export function StudentDashboard() {
       onTabChange={handleTabChange}
     >
       <div className="animate-in fade-in duration-300 space-y-4">
+        {user?.must_change_password && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <span className="text-xs font-bold">
+              تنبيه أمني: هذا الحساب يستخدم كلمة مرور أولية، يرجى تغيير كلمة المرور من الإعدادات لتأمين حسابك.
+            </span>
+            <button
+              onClick={() => setActiveTab('settings')}
+              className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors shrink-0"
+            >
+              تغيير كلمة المرور الآن
+            </button>
+          </div>
+        )}
         {user?.is_frozen && (
           <div className="p-4 rounded-2xl bg-destructive/15 border-2 border-destructive/40 text-destructive flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
             <div className="flex items-center gap-2.5">

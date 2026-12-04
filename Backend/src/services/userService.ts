@@ -1,6 +1,12 @@
+import crypto from 'crypto';
 import { pool } from '../config/database';
 import { hashPassword } from './authService';
 import { User } from '../types';
+import {
+  findDepartmentOption,
+  generateNextTeacherCode,
+  normalizeDepartmentName,
+} from '../utils/academicCatalog';
 
 export interface CreateUserRequest {
   name: string;
@@ -11,6 +17,17 @@ export interface CreateUserRequest {
   teacher_code?: string | null;
   department?: string | null;
   academic_year?: string | null;
+  academic_status?: 'active' | 'suspended' | 'graduated' | 'withdrawn' | null;
+  academic_rank?: 'professor' | 'associate_prof' | 'assistant_prof' | 'lecturer' | 'ta' | null;
+  employment_type?: 'full_time' | 'part_time' | null;
+  admission_semester?: string | null;
+  study_track?: 'regular' | 'parallel' | 'scholarship_50' | 'scholarship_100' | null;
+  advisor_id?: string | null;
+  national_id?: string | null;
+  phone?: string | null;
+  must_change_password?: boolean;
+  total_tuition?: number | null;
+  discount?: number | null;
   password?: string;
 }
 
@@ -23,8 +40,47 @@ export interface UpdateUserRequest {
   teacher_code?: string | null;
   department?: string | null;
   academic_year?: string | null;
+  academic_status?: 'active' | 'suspended' | 'graduated' | 'withdrawn' | null;
+  academic_rank?: 'professor' | 'associate_prof' | 'assistant_prof' | 'lecturer' | 'ta' | null;
+  employment_type?: 'full_time' | 'part_time' | null;
+  admission_semester?: string | null;
+  study_track?: 'regular' | 'parallel' | 'scholarship_50' | 'scholarship_100' | null;
+  advisor_id?: string | null;
+  national_id?: string | null;
+  phone?: string | null;
+  must_change_password?: boolean;
   avatar?: string | null;
   is_active?: boolean;
+}
+
+function mapUserRow(row: any): User & { studentId?: string | null; is_active?: boolean; created_at?: any } {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    student_id: row.student_id,
+    studentId: row.student_id,
+    teacher_code: row.teacher_code,
+    department: row.department,
+    academic_year: row.academic_year || null,
+    academic_status: row.academic_status || 'active',
+    academic_rank: row.academic_rank || null,
+    employment_type: row.employment_type || null,
+    admission_semester: row.admission_semester || null,
+    study_track: row.study_track || 'regular',
+    advisor_id: row.advisor_id || null,
+    advisor_name: row.advisor_name || null,
+    national_id: row.national_id || null,
+    phone: row.phone || null,
+    must_change_password: Boolean(row.must_change_password),
+    avatar: row.avatar,
+    is_active: row.is_active !== undefined ? Boolean(row.is_active) : true,
+    is_frozen: Boolean(row.is_frozen),
+    freeze_reason: row.freeze_reason || null,
+    two_factor_enabled: row.two_factor_enabled !== undefined ? Boolean(row.two_factor_enabled) : undefined,
+    created_at: row.created_at,
+  };
 }
 
 // Get all users with filters
@@ -34,49 +90,38 @@ export const getAllUsers = async (filters?: {
 }) => {
   try {
     let query = `
-      SELECT id, name, email, role, student_id, teacher_code, department, academic_year,
-             avatar, is_active, is_frozen, freeze_reason, created_at
-      FROM users
-      WHERE deleted_at IS NULL
+      SELECT u.id, u.name, u.email, u.role, u.student_id, u.teacher_code, u.department, u.academic_year,
+             u.academic_status, u.academic_rank, u.employment_type, u.admission_semester, u.study_track,
+             u.advisor_id, adv.name AS advisor_name, u.national_id, u.phone, u.must_change_password,
+             u.avatar, u.is_active, u.is_frozen, u.freeze_reason, u.created_at
+      FROM users u
+      LEFT JOIN users adv ON u.advisor_id = adv.id AND adv.deleted_at IS NULL
+      WHERE u.deleted_at IS NULL
     `;
     const params: any[] = [];
 
     if (filters?.role && filters.role !== 'all') {
-      query += ` AND role = ?`;
+      query += ` AND u.role = ?`;
       params.push(filters.role);
     }
 
     if (filters?.search) {
       query += ` AND (
-        name LIKE ? OR 
-        email LIKE ? OR 
-        student_id LIKE ? OR
-        teacher_code LIKE ?
+        u.name LIKE ? OR 
+        u.email LIKE ? OR 
+        u.student_id LIKE ? OR
+        u.teacher_code LIKE ? OR
+        u.national_id LIKE ? OR
+        u.department LIKE ?
       )`;
       const searchTerm = `%${filters.search}%`;
-      params.push(searchTerm, searchTerm, searchTerm, searchTerm);
+      params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
     }
 
-    query += ` ORDER BY created_at DESC`;
+    query += ` ORDER BY u.created_at DESC`;
 
     const [rows] = await pool.execute<any[]>(query, params);
-
-    return rows.map((row: any) => ({
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      role: row.role,
-      student_id: row.student_id,
-      studentId: row.student_id,
-      teacher_code: row.teacher_code,
-      department: row.department,
-      academic_year: row.academic_year || null,
-      avatar: row.avatar,
-      is_active: Boolean(row.is_active),
-      is_frozen: Boolean(row.is_frozen),
-      freeze_reason: row.freeze_reason || null,
-      created_at: row.created_at,
-    }));
+    return rows.map(mapUserRow);
   } catch (error) {
     console.error('Error getting users:', error);
     throw error;
@@ -87,10 +132,13 @@ export const getAllUsers = async (filters?: {
 export const getUserById = async (userId: string): Promise<User | null> => {
   try {
     const [rows] = await pool.execute<any[]>(
-      `SELECT id, name, email, role, student_id, teacher_code, department, academic_year,
-              avatar, is_active, is_frozen, freeze_reason, two_factor_enabled
-       FROM users 
-       WHERE id = ? AND deleted_at IS NULL`,
+      `SELECT u.id, u.name, u.email, u.role, u.student_id, u.teacher_code, u.department, u.academic_year,
+              u.academic_status, u.academic_rank, u.employment_type, u.admission_semester, u.study_track,
+              u.advisor_id, adv.name AS advisor_name, u.national_id, u.phone, u.must_change_password,
+              u.avatar, u.is_active, u.is_frozen, u.freeze_reason, u.two_factor_enabled
+       FROM users u
+       LEFT JOIN users adv ON u.advisor_id = adv.id AND adv.deleted_at IS NULL
+       WHERE u.id = ? AND u.deleted_at IS NULL`,
       [userId]
     );
 
@@ -98,21 +146,7 @@ export const getUserById = async (userId: string): Promise<User | null> => {
       return null;
     }
 
-    const row = rows[0];
-    return {
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      role: row.role,
-      student_id: row.student_id,
-      teacher_code: row.teacher_code,
-      department: row.department,
-      academic_year: row.academic_year || null,
-      avatar: row.avatar,
-      is_frozen: Boolean(row.is_frozen),
-      freeze_reason: row.freeze_reason || null,
-      two_factor_enabled: Boolean(row.two_factor_enabled),
-    };
+    return mapUserRow(rows[0]);
   } catch (error) {
     console.error('Error getting user:', error);
     throw error;
@@ -125,16 +159,43 @@ export const createUser = async (userData: CreateUserRequest) => {
   try {
     await connection.beginTransaction();
 
-    const normalizedStudentId = userData.student_id ?? userData.studentId ?? null;
+    const normalizedStudentId =
+      userData.role === 'student'
+        ? (userData.student_id ?? userData.studentId ?? null)?.trim() || null
+        : null;
+    const normalizedTeacherCodeInput =
+      userData.role === 'teacher' ? userData.teacher_code?.trim() || null : null;
+    const normalizedNationalId = userData.national_id?.trim() || null;
+    const normalizedDepartment = normalizeDepartmentName(userData.department);
 
     const [existing] = await connection.execute<any[]>(
-      `SELECT id FROM users 
-       WHERE (email = ? OR (student_id = ? AND student_id IS NOT NULL)) 
+      `SELECT id, email, student_id, teacher_code, national_id FROM users 
+       WHERE (
+         email = ?
+         OR (student_id = ? AND ? IS NOT NULL)
+         OR (teacher_code = ? AND ? IS NOT NULL)
+         OR (national_id = ? AND ? IS NOT NULL)
+       )
        AND deleted_at IS NULL`,
-      [userData.email, normalizedStudentId || '']
+      [
+        userData.email.trim(),
+        normalizedStudentId,
+        normalizedStudentId,
+        normalizedTeacherCodeInput,
+        normalizedTeacherCodeInput,
+        normalizedNationalId,
+        normalizedNationalId,
+      ]
     );
 
     if (existing.length > 0) {
+      const hit = existing[0];
+      if (normalizedNationalId && hit.national_id === normalizedNationalId) {
+        throw new Error('الرقم الوطني مسجل مسبقاً لمستخدم آخر');
+      }
+      if (normalizedTeacherCodeInput && hit.teacher_code === normalizedTeacherCodeInput) {
+        throw new Error('كود المحاضر مستخدم مسبقاً');
+      }
       throw new Error('Email or student ID already exists');
     }
 
@@ -143,33 +204,82 @@ export const createUser = async (userData: CreateUserRequest) => {
     }
     const passwordHash = await hashPassword(userData.password);
 
-    const userId = normalizedStudentId || `user_${Date.now()}`;
-    const teacherCode = userData.role === 'teacher' ? (userData.teacher_code || userId) : null;
+    // Keep internal PK decoupled from mutable student_id / teacher_code
+    const userId = `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+    let teacherCode: string | null = null;
+    if (userData.role === 'teacher') {
+      if (normalizedTeacherCodeInput) {
+        teacherCode = normalizedTeacherCodeInput;
+      } else {
+        const [teacherRows] = await connection.execute<any[]>(
+          `SELECT teacher_code FROM users WHERE role = 'teacher' AND deleted_at IS NULL`
+        );
+        teacherCode = generateNextTeacherCode(teacherRows.map((r) => r.teacher_code));
+      }
+    }
+
+    const academicYear = userData.role === 'student' ? userData.academic_year || 'السنة الأولى' : null;
+    const academicStatus = userData.academic_status || 'active';
+    const academicRank = userData.role === 'teacher' ? userData.academic_rank || 'assistant_prof' : null;
+    const employmentType = userData.role === 'teacher' ? userData.employment_type || 'full_time' : null;
+    const admissionSemester = userData.role === 'student' ? userData.admission_semester || 'خريف 2026' : null;
+    const studyTrack = userData.role === 'student' ? userData.study_track || 'regular' : 'regular';
+    const advisorId = userData.role === 'student' ? userData.advisor_id || null : null;
 
     await connection.execute(
-      `INSERT INTO users (id, name, email, password_hash, role, student_id, teacher_code, department, academic_year, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (
+         id, name, email, password_hash, role, student_id, teacher_code, department, academic_year,
+         academic_status, academic_rank, employment_type, admission_semester, study_track, advisor_id,
+         national_id, phone, must_change_password, is_active
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         userId,
-        userData.name,
-        userData.email,
+        userData.name.trim(),
+        userData.email.trim(),
         passwordHash,
         userData.role,
-        userData.role === 'student' ? normalizedStudentId : null,
+        normalizedStudentId,
         teacherCode,
-        userData.department || null,
-        userData.academic_year || null,
+        normalizedDepartment,
+        academicYear,
+        academicStatus,
+        academicRank,
+        employmentType,
+        admissionSemester,
+        studyTrack,
+        advisorId,
+        normalizedNationalId,
+        userData.phone?.trim() || null,
+        Boolean(userData.must_change_password),
         true,
       ]
     );
 
-    // Auto-create financial ledger record for new students
+    // Auto-create financial ledger record for new students using specified or department tuition
     if (userData.role === 'student') {
+      const deptDefault = findDepartmentOption(normalizedDepartment)?.defaultTuition ?? 3500;
+      const discountVal =
+        userData.discount !== undefined && userData.discount !== null
+          ? Math.max(0, Number(userData.discount))
+          : 0;
+      const totalTuition =
+        userData.total_tuition !== undefined && userData.total_tuition !== null
+          ? Math.max(0, Number(userData.total_tuition))
+          : Math.max(0, deptDefault - discountVal);
+      const initialStatus = totalTuition <= 0 ? 'paid' : 'unpaid';
+
       await connection.execute(
         `INSERT INTO student_financials (student_id, student_name, student_number, total_tuition, paid_amount, discount, status, is_frozen)
-         VALUES (?, ?, ?, 3500.00, 0.00, 0.00, 'unpaid', FALSE)
-         ON DUPLICATE KEY UPDATE student_name = VALUES(student_name), student_number = VALUES(student_number)`,
-        [userId, userData.name, normalizedStudentId || userId]
+         VALUES (?, ?, ?, ?, 0.00, ?, ?, FALSE)
+         ON DUPLICATE KEY UPDATE
+           student_name = VALUES(student_name),
+           student_number = VALUES(student_number),
+           total_tuition = VALUES(total_tuition),
+           discount = VALUES(discount),
+           status = VALUES(status)`,
+        [userId, userData.name.trim(), normalizedStudentId || userId, totalTuition, discountVal, initialStatus]
       );
     }
 
@@ -184,6 +294,29 @@ export const createUser = async (userData: CreateUserRequest) => {
   }
 };
 
+// Bulk create users (CSV / Excel import)
+export const bulkCreateUsers = async (usersList: CreateUserRequest[]) => {
+  const created: User[] = [];
+  const failed: Array<{ index: number; name: string; email: string; error: string }> = [];
+
+  for (let i = 0; i < usersList.length; i++) {
+    const item = usersList[i];
+    try {
+      const u = await createUser(item);
+      if (u) created.push(u);
+    } catch (error: any) {
+      failed.push({
+        index: i + 1,
+        name: item?.name || '',
+        email: item?.email || '',
+        error: error?.message || 'فشل إنشاء المستخدم',
+      });
+    }
+  }
+
+  return { created, failed };
+};
+
 // Update user
 export const updateUser = async (userId: string, userData: UpdateUserRequest) => {
   try {
@@ -192,25 +325,59 @@ export const updateUser = async (userId: string, userData: UpdateUserRequest) =>
       throw new Error('User not found');
     }
 
+    // Prevent switching role if linked academic or financial records exist
+    if (userData.role && userData.role !== existing.role) {
+      const [enrCountRows] = await pool.execute<any[]>(
+        `SELECT COUNT(*) AS cnt FROM enrollments WHERE student_id = ?`,
+        [userId]
+      );
+      const [crsCountRows] = await pool.execute<any[]>(
+        `SELECT COUNT(*) AS cnt FROM courses WHERE teacher_id = ? AND deleted_at IS NULL`,
+        [userId]
+      );
+      if ((enrCountRows[0]?.cnt || 0) > 0 || (crsCountRows[0]?.cnt || 0) > 0) {
+        throw new Error('لا يمكن تغيير صفة المستخدم لوجود مقررات أو تسجيلات مرتبطة به');
+      }
+    }
+
     const normalizedStudentId =
       userData.student_id !== undefined ? userData.student_id : userData.studentId;
+    const cleanStudentId = normalizedStudentId !== undefined ? normalizedStudentId?.trim() || null : undefined;
+    const cleanTeacherCode = userData.teacher_code !== undefined ? userData.teacher_code?.trim() || null : undefined;
+    const cleanNationalId = userData.national_id !== undefined ? userData.national_id?.trim() || null : undefined;
 
-    if (userData.email || normalizedStudentId) {
+    if (userData.email || cleanStudentId || cleanTeacherCode || cleanNationalId) {
       const [conflicts] = await pool.execute<any[]>(
-        `SELECT id FROM users 
+        `SELECT id, email, student_id, teacher_code, national_id FROM users 
          WHERE id != ? 
-         AND ((email = ? AND ? IS NOT NULL) OR (student_id = ? AND ? IS NOT NULL))
+         AND (
+           (email = ? AND ? IS NOT NULL)
+           OR (student_id = ? AND ? IS NOT NULL)
+           OR (teacher_code = ? AND ? IS NOT NULL)
+           OR (national_id = ? AND ? IS NOT NULL)
+         )
          AND deleted_at IS NULL`,
         [
           userId,
           userData.email || '',
           userData.email || null,
-          normalizedStudentId || '',
-          normalizedStudentId || null,
+          cleanStudentId || '',
+          cleanStudentId || null,
+          cleanTeacherCode || '',
+          cleanTeacherCode || null,
+          cleanNationalId || '',
+          cleanNationalId || null,
         ]
       );
 
       if (conflicts.length > 0) {
+        const hit = conflicts[0];
+        if (cleanNationalId && hit.national_id === cleanNationalId) {
+          throw new Error('الرقم الوطني مسجل مسبقاً لمستخدم آخر');
+        }
+        if (cleanTeacherCode && hit.teacher_code === cleanTeacherCode) {
+          throw new Error('كود المحاضر مستخدم مسبقاً');
+        }
         throw new Error('Email or student ID already exists');
       }
     }
@@ -220,31 +387,67 @@ export const updateUser = async (userId: string, userData: UpdateUserRequest) =>
 
     if (userData.name !== undefined) {
       updates.push('name = ?');
-      params.push(userData.name);
+      params.push(userData.name.trim());
     }
     if (userData.email !== undefined) {
       updates.push('email = ?');
-      params.push(userData.email);
+      params.push(userData.email.trim());
     }
     if (userData.role !== undefined) {
       updates.push('role = ?');
       params.push(userData.role);
     }
-    if (normalizedStudentId !== undefined) {
+    if (cleanStudentId !== undefined) {
       updates.push('student_id = ?');
-      params.push(normalizedStudentId || null);
+      params.push(cleanStudentId);
     }
-    if (userData.teacher_code !== undefined) {
+    if (cleanTeacherCode !== undefined) {
       updates.push('teacher_code = ?');
-      params.push(userData.teacher_code || null);
+      params.push(cleanTeacherCode);
     }
     if (userData.department !== undefined) {
       updates.push('department = ?');
-      params.push(userData.department || null);
+      params.push(normalizeDepartmentName(userData.department));
     }
     if (userData.academic_year !== undefined) {
       updates.push('academic_year = ?');
       params.push(userData.academic_year || null);
+    }
+    if (userData.academic_status !== undefined) {
+      updates.push('academic_status = ?');
+      params.push(userData.academic_status || 'active');
+    }
+    if (userData.academic_rank !== undefined) {
+      updates.push('academic_rank = ?');
+      params.push(userData.academic_rank || null);
+    }
+    if (userData.employment_type !== undefined) {
+      updates.push('employment_type = ?');
+      params.push(userData.employment_type || null);
+    }
+    if (userData.admission_semester !== undefined) {
+      updates.push('admission_semester = ?');
+      params.push(userData.admission_semester || null);
+    }
+    if (userData.study_track !== undefined) {
+      updates.push('study_track = ?');
+      params.push(userData.study_track || 'regular');
+    }
+    if (userData.advisor_id !== undefined) {
+      updates.push('advisor_id = ?');
+      params.push(userData.advisor_id || null);
+    }
+    if (cleanNationalId !== undefined) {
+      updates.push('national_id = ?');
+      params.push(cleanNationalId);
+    }
+    if (userData.phone !== undefined) {
+      updates.push('phone = ?');
+      params.push(userData.phone?.trim() || null);
+    }
+    if (userData.must_change_password !== undefined) {
+      updates.push('must_change_password = ?');
+      params.push(Boolean(userData.must_change_password));
     }
     if (userData.avatar !== undefined) {
       updates.push('avatar = ?');
@@ -266,6 +469,16 @@ export const updateUser = async (userId: string, userData: UpdateUserRequest) =>
        WHERE id = ? AND deleted_at IS NULL`,
       params
     );
+
+    if (userData.name !== undefined || cleanStudentId !== undefined) {
+      await pool.execute(
+        `UPDATE student_financials
+         SET student_name = COALESCE(?, student_name),
+             student_number = COALESCE(?, student_number)
+         WHERE student_id = ?`,
+        [userData.name?.trim() || null, cleanStudentId || null, userId]
+      );
+    }
 
     return await getUserById(userId);
   } catch (error: any) {

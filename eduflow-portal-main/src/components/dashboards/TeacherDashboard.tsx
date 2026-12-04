@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Home, QrCode, Award, BarChart2, User, Settings, UploadCloud, FileText } from 'lucide-react';
 import { AppShell, NavItem } from '@/components/layout/AppShell';
+import { useAuth } from '@/contexts/AuthContext';
 import { TeacherHome } from '@/components/teacher/TeacherHome';
 import { TeacherCheckIn } from '@/components/teacher/TeacherCheckIn';
 import { TeacherGradebook } from '@/components/teacher/TeacherGradebook';
@@ -13,6 +14,7 @@ import { SettingsView } from '@/components/shared/SettingsView';
 import { Course } from '@/types';
 
 export function TeacherDashboard() {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('home');
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
 
@@ -83,7 +85,20 @@ export function TeacherDashboard() {
       activeTab={selectedCourse ? 'home' : activeTab}
       onTabChange={handleTabChange}
     >
-      <div className="animate-in fade-in duration-300">
+      <div className="animate-in fade-in duration-300 space-y-4">
+        {user?.must_change_password && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <span className="text-xs font-bold">
+              تنبيه أمني: هذا الحساب يستخدم كلمة مرور أولية، يرجى تغيير كلمة المرور من الإعدادات لتأمين حسابك.
+            </span>
+            <button
+              onClick={() => setActiveTab('settings')}
+              className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors shrink-0"
+            >
+              تغيير كلمة المرور الآن
+            </button>
+          </div>
+        )}
         {renderView()}
       </div>
     </AppShell>
